@@ -4,7 +4,7 @@ title_uk: Перша картина
 year: 2026
 medium_en: Watercolour on paper
 medium_uk: Акварель на папері
-size_cm: 50 x 28
+size_cm: 100 x 56
 frame: gilded-classic
 wall:
 description_en: A study of a plaster bust and an Ionic capital, painted in an academic still-life setting.

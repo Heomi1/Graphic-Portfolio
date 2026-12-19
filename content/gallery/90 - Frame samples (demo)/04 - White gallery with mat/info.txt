@@ -3,7 +3,7 @@ title_uk: Демо: white-gallery
 year: 2026
 medium_en: Demo crop of “The First Picture”
 medium_uk: Демо-фрагмент «Першої картини»
-size_cm: 35 x 45
+size_cm: 70 x 90
 frame: white-gallery
 wall: 
 description_en: Frame sample “white-gallery”. This demo room will be removed once real works are added.

@@ -3,7 +3,7 @@ title_uk: Демо: none
 year: 2026
 medium_en: Demo crop of “The First Picture”
 medium_uk: Демо-фрагмент «Першої картини»
-size_cm: 50 x 37
+size_cm: 100 x 74
 frame: none
 wall: 
 description_en: Frame sample “none”. This demo room will be removed once real works are added.

@@ -3,7 +3,7 @@ title_uk: Демо: oak-wide
 year: 2026
 medium_en: Demo crop of “The First Picture”
 medium_uk: Демо-фрагмент «Першої картини»
-size_cm: 60 x 42
+size_cm: 120 x 84
 frame: oak-wide
 wall: #7a2e2a
 description_en: Frame sample “oak-wide” on a oxblood wall. This demo room will be removed once real works are added.
