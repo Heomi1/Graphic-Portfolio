@@ -1,0 +1,61 @@
+# Handoff: version 1 → version 2
+
+Read this first when picking the project up in a new session.
+
+## What the site is
+
+A portfolio for one artist (mostly academic art, all works rectangular), presented as a walk along a
+3D gallery wall. Built with Vite + three.js, deployed on Vercel at https://graphic-portfolio-vpi.vercel.app.
+See `README.md` for the folder format, `info.txt` fields and the code map.
+
+## Decisions made with the owner (v1)
+
+- **Look:** reference mix of a modern gallery (partition walls, depth) with classical framing and
+  multiple works per wall; wooden floor; spotlight pool on every work, always on.
+- **View:** the camera always faces the wall head-on. Scroll / swipe walks along it and settles on
+  each work; click / tap walks up to the work (no zoom). Esc, click again or scroll steps back.
+- **v1 scope kept deliberately small:** a single continuous wall with a strip of floor; no ceiling,
+  benches or freestanding views. Wall colour only (no wall textures/photos per work yet).
+- **Labels:** always visible beside each work, like a museum. On phones the walk-up view shows the
+  label as an on-screen card.
+- **Frames:** chosen per work by code name in `info.txt`; default `gilded-classic`.
+- **Languages:** Ukrainian and English with a toggle; remembered per visitor.
+- **Sound:** synthesised footsteps + room tone, off by default.
+- **Content source:** the artist keeps one Google Drive folder per work (image + `info` Google Doc),
+  grouped into room folders. The Drive folder is "Portfolio" (owned by the site owner, shared with
+  the artist). It contains `_TEMPLATE - copy me` with a bilingual `info` doc to copy for new works.
+- **Updates:** a delay of minutes to a day before new works appear is acceptable.
+- **Images:** visitors may download full-size images (fine for v1).
+- **Maintenance:** the artist adds works; the owner handles problems.
+
+## State at the end of v1
+
+- Content is copied from Drive into `content/` by hand. There is only one real work so far
+  ("01 - The First Picture", a 1165 px phone photo, which looks soft up close).
+- `content/gallery/90 - Frame samples (demo)` is a demo room built from crops of that picture.
+  Remove it when real works arrive.
+- `content/_about/about.txt` is placeholder text; no artist photo or signature yet.
+- The GitHub repo is public, so everything in `content/` is visible there.
+- The Vercel project was deployed by a one-off upload and was not yet linked to the GitHub repo, so
+  pushes did not redeploy. Check Vercel → Settings → Git; GitHub commit statuses show when it works.
+- Tested in headless Chromium (software rendering) on desktop and an emulated iPhone: wheel and
+  trackpad momentum (one step per flick), mouse-wheel notches, swipe, tap, keyboard, language toggle,
+  deep links. Not yet tried on a real GPU or with a real trackpad by the owner.
+
+## Open items / v2 candidates
+
+- Automatic Drive → site sync (choose: folder shared by link + Google API key, or a service account;
+  run on a Vercel schedule or a "rebuild" button) instead of copying by hand.
+- Owner's feedback on v1 (pending, the starting point of the v2 session).
+- Ideas raised but postponed: Street-View-style hops between views / rooms like references 2–3,
+  freestanding partition walls, ceiling and track lights, benches, wall textures or background
+  photos per work, footsteps polish.
+- Real artist photo, signature, bio and contact links.
+- Larger scans of the works (3000–4000 px on the long side).
+
+## Testing tips
+
+- `npm run dev`, or `npm run build && npx vite preview`.
+- `window.__gallery` in the console: `go(i)`, `snap()`, `setFocus(true)`, `stops`, `works`.
+- Headless screenshots need `--use-angle=swiftshader --enable-unsafe-swiftshader`, and rendering is
+  slow there, so call `snap()` before a screenshot instead of waiting for the camera walk.
