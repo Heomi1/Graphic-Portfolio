@@ -42,6 +42,16 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   trackpad momentum (one step per flick), mouse-wheel notches, swipe, tap, keyboard, language toggle,
   deep links. Not yet tried on a real GPU or with a real trackpad by the owner.
 
+## v2 progress
+
+- Walking speed lowered by 20% (camera smoothing time 0.6 → 0.75 s, walk-up 0.55 → 0.69 s in `scene.js`).
+- Opening scene (`src/intro.js`): glass-morphism card on a dark background over a blurred masonry grid
+  of all works (repeated to fill the screen while there are few). Scroll / swipe / tap clears the card
+  and sharpens the grid; scrolling back brings the card back; the next scroll walks into the gallery at
+  the first work; clicking a tile enters at that work. Card text: name from `about.txt` + "Creative
+  portfolio" / "Творче портфоліо". Owner chose: no chrome 3D objects, glass card only.
+  Deep links skip the opening scene.
+
 ## Open items / v2 candidates
 
 - Automatic Drive → site sync (choose: folder shared by link + Google API key, or a service account;

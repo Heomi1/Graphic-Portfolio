@@ -1,6 +1,8 @@
 # Graphic-Portfolio
 
-An art-gallery styled portfolio. Visitors walk along a 3D gallery wall (scroll, swipe or arrow keys),
+An art-gallery styled portfolio. It opens on a frosted-glass card (the artist's name and "Creative
+portfolio") over a blurred grid of all the works; one scroll clears the card and brings the grid into
+focus, the next walks into the gallery (or click a work in the grid to go straight to it). Visitors walk along a 3D gallery wall (scroll, swipe or arrow keys),
 each work hangs in a real frame under its own spotlight with a museum label beside it, and clicking a
 work walks the camera up to it. Ukrainian and English, switchable at any time.
 
@@ -68,8 +70,10 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |
 | `src/gallery/text.js` | Museum labels and wall lettering |
 | `src/gallery/textures.js` | Procedural plaster, floor, wood and gilding textures |
+| `src/intro.js` | Opening scene: glass card, masonry grid of works, card → grid → gallery steps |
 | `src/input.js` | Wheel/trackpad (one step per gesture), swipe, tap, keyboard |
 | `src/main.js`, `index.html`, `src/styles.css` | Page UI: header, About and Contacts pop-ups, language toggle, progress |
 | `src/audio.js` | Optional synthesised footsteps and room tone (off by default) |
 
-Deep links: every work has its own address, e.g. `/#/main/the-first-picture`.
+Deep links: every work has its own address, e.g. `/#/main/the-first-picture`. A deep link skips the
+opening card.

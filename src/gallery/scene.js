@@ -554,7 +554,8 @@ export class Gallery {
     this.timer.update();
     const dt = Math.min(this.timer.getDelta(), 1 / 20);
     const t = this.target;
-    const st = this.focused ? 0.55 : 0.6;
+    // smoothing time: larger is slower (v2: 25% longer = 20% slower walk)
+    const st = this.focused ? 0.69 : 0.75;
     const prevX = this.camPos.x;
     this.camPos.x = smoothDamp(this.camPos.x, t.x, this.vel, 'x', st, dt);
     this.camPos.y = smoothDamp(this.camPos.y, t.y, this.vel, 'y', st, dt);

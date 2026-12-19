@@ -129,6 +129,118 @@ dialog h2 { font-family: var(--serif); font-weight: 500; font-size: clamp(30px, 
 .loader i { width: 120px; height: 1px; margin: 12px auto 0; background: linear-gradient(90deg, transparent, var(--ink), transparent); animation: sweep 1.6s ease-in-out infinite; }
 @keyframes sweep { 50% { opacity: 0.2; transform: scaleX(0.4); } }
 .loader.done { opacity: 0; visibility: hidden; }
+/* when the opening card takes over, the loader just fades from black, without its own lettering */
+.loader.quiet > * { opacity: 0; transition: opacity 0.25s; }
+
+/* ---------- opening scene: glass card over a blurred grid of works ---------- */
+.intro {
+  position: fixed; inset: 0; z-index: 4; overflow: hidden; background: #0c0b0a;
+  touch-action: none; transition: opacity 1.2s ease, transform 1.3s cubic-bezier(0.5, 0, 0.2, 1);
+}
+.intro[hidden] { display: none; }
+.intro-grid {
+  position: absolute; inset: calc(var(--gap) * -1) 0; display: flex; gap: var(--gap); padding: 0 var(--gap);
+  filter: blur(20px) brightness(0.62) saturate(0.95); transform: scale(1.08);
+  transition: filter 1.4s ease, transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.intro-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.intro-tile {
+  display: block; width: 100%; padding: 0; overflow: hidden; border-radius: 3px; flex: none;
+  background: #1d1a17; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: none;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.5s, filter 0.5s;
+}
+.intro-tile img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.intro-shade {
+  position: absolute; inset: 0; pointer-events: none; transition: opacity 1.4s ease;
+  background: radial-gradient(ellipse 90% 80% at 50% 50%, rgba(12, 11, 10, 0.15), rgba(12, 11, 10, 0.75));
+}
+
+.glass-card {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(780px, 86vw); aspect-ratio: 16 / 10; padding: clamp(26px, 4.4vw, 56px);
+  display: grid; grid-template-rows: auto 1fr auto; cursor: pointer; isolation: isolate;
+  border-radius: clamp(18px, 2.4vw, 30px); color: #f4f1ec;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035) 55%, rgba(255, 255, 255, 0.06));
+  -webkit-backdrop-filter: blur(26px) saturate(125%); backdrop-filter: blur(26px) saturate(125%);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  transition: opacity 0.9s ease, transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.9s ease;
+}
+/* fine edge highlight, brighter at the top-left like light catching the glass */
+.glass-edge {
+  position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.08) 35%, rgba(255, 255, 255, 0.04) 65%, rgba(255, 255, 255, 0.2));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+/* frosted grain */
+.glass-card::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  opacity: 0.09; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.glass-mark {
+  margin: 0; font-size: 12px; letter-spacing: 0.32em; text-transform: uppercase; color: rgba(244, 241, 236, 0.72);
+  display: flex; align-items: center; gap: 14px;
+}
+.glass-mark::before { content: ''; width: 28px; height: 1px; background: currentColor; opacity: 0.7; }
+.glass-name {
+  align-self: end; margin: 0; font-family: var(--serif); font-weight: 500; line-height: 0.95;
+  font-size: clamp(44px, 7.4vw, 96px); letter-spacing: -0.005em; text-wrap: balance;
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.25);
+}
+.glass-cue {
+  margin: clamp(18px, 3vw, 34px) 0 0; justify-self: end; display: flex; align-items: center; gap: 12px;
+  font-size: 11.5px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(244, 241, 236, 0.6);
+}
+.glass-cue::after {
+  content: ''; width: 1px; height: 26px; background: linear-gradient(currentColor, transparent);
+  animation: cue 2.2s ease-in-out infinite; transform-origin: top;
+}
+@keyframes cue { 0% { transform: scaleY(0); opacity: 0; } 40% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1) translateY(10px); opacity: 0; } }
+
+.intro-hint {
+  position: absolute; left: 50%; bottom: calc(var(--pad) + 10px); transform: translate(-50%, 10px); margin: 0; z-index: 2;
+  font-size: 13px; letter-spacing: 0.03em; text-align: center; max-width: calc(100vw - 32px);
+  background: rgba(20, 17, 14, 0.6); padding: 8px 16px; border-radius: 18px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  opacity: 0; pointer-events: none; transition: opacity 0.8s ease 0.5s, transform 0.8s ease 0.5s;
+}
+
+/* step 2: card gone, grid in focus */
+body.intro-step-grid .intro-grid { filter: blur(0) brightness(0.95) saturate(1); transform: scale(1); }
+body.intro-step-grid .intro-shade { opacity: 0.35; }
+body.intro-step-grid .glass-card { opacity: 0; transform: translate(-50%, -46%) scale(0.96); filter: blur(8px); pointer-events: none; }
+body.intro-step-grid .intro-tile { pointer-events: auto; cursor: zoom-in; }
+body.intro-step-grid .intro-tile:hover, body.intro-step-grid .intro-tile:focus-visible {
+  transform: translateY(-3px) scale(1.015); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6); outline-offset: 3px;
+}
+body.intro-step-grid .intro-hint { opacity: 1; transform: translate(-50%, 0); }
+
+/* step 3: stepping through into the gallery */
+body.intro-leaving .intro { opacity: 0; transform: scale(1.12); pointer-events: none; }
+body.intro-leaving .glass-card { opacity: 0; }
+
+/* while the opening scene is up, the top bar floats above it and the gallery's own UI waits */
+body.in-intro .topbar { z-index: 6; }
+body.intro-step-card .topbar { background: none; }
+body.in-intro .bottombar, body.in-intro .hint { opacity: 0; pointer-events: none; }
+body.in-intro .bottombar *, body.in-intro .hint * { pointer-events: none; }
+body.intro-step-card .brand { opacity: 0; pointer-events: none; }
+.brand { transition: opacity 0.6s; }
+body:not(.in-intro) .bottombar, body:not(.in-intro) .hint { transition: opacity 0.9s ease 0.4s; }
+
+@media (max-width: 720px) {
+  .glass-card { width: 88vw; aspect-ratio: 4 / 5; max-height: 72vh; }
+  .glass-mark { font-size: 10.5px; letter-spacing: 0.26em; }
+  .intro-hint { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro, .intro-grid, .glass-card, .intro-shade { transition-duration: 0.4s; }
+  .intro-grid { transform: none; }
+  body.intro-leaving .intro { transform: none; }
+  .glass-cue::after { animation: none; }
+}
 
 /* accessible list / fallback */
 .skip { position: fixed; top: -60px; left: 12px; z-index: 20; background: var(--panel); color: var(--panel-ink); padding: 8px 12px; }

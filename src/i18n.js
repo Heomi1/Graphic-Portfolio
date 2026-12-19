@@ -18,6 +18,11 @@ export const STRINGS = {
     noWebgl: 'Your browser cannot show the 3D gallery, so here is a simple list of the works.',
     skip: 'Skip to the list of works',
     works: 'Works',
+    mark: 'Creative portfolio',
+    cue: 'Scroll to begin',
+    cueTouch: 'Swipe to begin',
+    gridHint: 'Scroll to enter the gallery · click a work to go straight to it',
+    gridHintTouch: 'Swipe to enter · tap a work to open it',
   },
   uk: {
     about: 'Про мене',
@@ -38,6 +43,11 @@ export const STRINGS = {
     noWebgl: 'Ваш браузер не може показати 3D-галерею, тож ось простий список робіт.',
     skip: 'Перейти до списку робіт',
     works: 'Роботи',
+    mark: 'Творче портфоліо',
+    cue: 'Гортайте, щоб почати',
+    cueTouch: 'Проведіть, щоб почати',
+    gridHint: 'Гортайте, щоб увійти до галереї · натисніть на роботу, щоб перейти до неї',
+    gridHintTouch: 'Проведіть, щоб увійти · торкніться роботи, щоб відкрити її',
   },
 };
 

@@ -10,6 +10,7 @@ import data from './generated/gallery.json';
 import { STRINGS, initialLang } from './i18n.js';
 import { GallerySound } from './audio.js';
 import { bindInput } from './input.js';
+import { Intro } from './intro.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,6 +19,7 @@ const lowPower = touchFirst || (navigator.hardwareConcurrency || 8) <= 4;
 
 let lang = initialLang();
 let gallery = null;
+let intro = null;
 const sound = new GallerySound();
 const allWorks = data.rooms.flatMap((r) => r.works.map((w) => ({ ...w, room: r })));
 
@@ -61,6 +63,7 @@ function renderStatic() {
 
   if (gallery) renderProgress(gallery.stops[gallery.index], gallery.index);
   if (captionWork) renderCaption(captionWork);
+  intro?.render();
   setHint();
 }
 
@@ -128,7 +131,7 @@ document.querySelectorAll('dialog').forEach((d) => {
 });
 $('#btn-about').addEventListener('click', () => openDialog('#dlg-about'));
 $('#btn-contacts').addEventListener('click', () => openDialog('#dlg-contacts'));
-$('#brand').addEventListener('click', () => gallery?.go(0));
+$('#brand').addEventListener('click', () => { if (!intro?.active) gallery?.go(0); });
 document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
   lang = b.dataset.lang;
   localStorage.setItem('lang', lang);
@@ -142,6 +145,32 @@ $('#btn-sound').addEventListener('click', () => {
 });
 $('#prev').addEventListener('click', () => { hideHintSoon(); gallery?.prev(); });
 $('#next').addEventListener('click', () => { hideHintSoon(); gallery?.next(); });
+
+// ---------- opening scene ----------
+function introText(key, work) {
+  if (key === 'name') return data.about.name[lang];
+  if (key === 'title') return work.title[lang];
+  if (key === 'cue') return t(touchFirst ? 'cueTouch' : 'cue');
+  if (key === 'gridHint') return t(touchFirst ? 'gridHintTouch' : 'gridHint');
+  return t(key);
+}
+
+let resolveReady;
+const galleryReady = new Promise((r) => { resolveReady = r; });
+
+async function enterGallery(workId) {
+  if (!gallery) {
+    $('#loader').classList.remove('done', 'quiet');
+    await galleryReady;
+    setTimeout(() => $('#loader').classList.add('done'), 350);
+  }
+  const stops = gallery.stops;
+  let target = workId ? stops.findIndex((s) => s.type === 'work' && s.work.data.id === workId) : -1;
+  if (target < 0) target = Math.max(stops.findIndex((s) => s.type === 'work'), 0);
+  // start one stop short and walk the last bit in
+  gallery.go(Math.max(target - 1, 0), { jump: true });
+  requestAnimationFrame(() => gallery.go(target));
+}
 
 // ---------- boot ----------
 function webglAvailable() {
@@ -158,9 +187,17 @@ async function boot() {
     $('#loader').classList.add('done');
     return;
   }
+  // a deep link goes straight to its work; otherwise open with the glass card
+  const hash = decodeURIComponent(location.hash.replace(/^#\//, ''));
+  if (!hash && allWorks.length) {
+    $('#intro').hidden = false;
+    $('#loader').classList.add('quiet');
+    intro = new Intro($('#intro'), { works: allWorks, getText: introText, onEnter: enterGallery });
+  }
+
   // Canvas text needs the web fonts (with Cyrillic) loaded before it is drawn.
   const sample = 'Aa Бб Її Єє';
-  await Promise.race([
+  const fontsReady = Promise.race([
     Promise.all([
       document.fonts.load(`500 40px "Cormorant Garamond"`, sample),
       document.fonts.load(`600 40px "Cormorant Garamond"`, sample),
@@ -170,6 +207,12 @@ async function boot() {
     ]),
     new Promise((r) => setTimeout(r, 2500)),
   ]);
+  if (intro) {
+    // the card is plain HTML: show it as soon as its font is in, while the 3D scene loads behind
+    await Promise.race([document.fonts.load(`500 40px "Cormorant Garamond"`, sample), new Promise((r) => setTimeout(r, 1200))]);
+    $('#loader').classList.add('done');
+  }
+  await fontsReady;
 
   const { Gallery } = await import('./gallery/scene.js');
   gallery = new Gallery($('#stage'), data, {
@@ -178,6 +221,7 @@ async function boot() {
     onStop: (stop, i) => {
       renderProgress(stop, i);
       $('#live').textContent = stopName(stop);
+      if (intro?.active) return; // keep the address clean while the opening card is up
       const id = stop.type === 'work' ? stop.work.data.id : stop.type === 'room' ? `room/${stop.room.id}` : '';
       history.replaceState(null, '', id ? `#/${id}` : location.pathname);
     },
@@ -190,16 +234,17 @@ async function boot() {
     onStopsChanged: () => { if (gallery) { renderDots(); renderProgress(gallery.stops[gallery.index], gallery.index); } },
   });
   window.__gallery = gallery; // handy for debugging in the console
+  window.__intro = intro;
   renderDots();
 
   // deep link: #/room/work
-  const hash = decodeURIComponent(location.hash.replace(/^#\//, ''));
   const startIndex = hash ? gallery.stops.findIndex((s) => (s.type === 'work' && s.work.data.id === hash) || (s.type === 'room' && `room/${s.room.id}` === hash)) : 0;
   gallery.go(Math.max(startIndex, 0), { jump: true });
   renderProgress(gallery.stops[gallery.index], gallery.index);
 
   bindInput($('#stage'), gallery, { onActivity: hideHintSoon });
-  requestAnimationFrame(() => setTimeout(() => $('#loader').classList.add('done'), 350));
+  resolveReady();
+  if (!intro) requestAnimationFrame(() => setTimeout(() => $('#loader').classList.add('done'), 350));
 }
 
 boot();
