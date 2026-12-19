@@ -81,7 +81,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `src/intro.js` | Opening scene: glass card, masonry grid of works, card → grid → gallery steps |
 | `src/input.js` | Wheel/trackpad (one step per gesture), swipe, tap, keyboard |
 | `src/main.js`, `index.html`, `src/styles.css` | Page UI: header, About and Contacts pop-ups, language toggle, progress |
-| `src/audio.js` | Optional synthesised footsteps and room tone (off by default) |
+| `src/audio.js` | Optional footsteps (recorded, from `public/sound/footsteps-wood.mp3`) and room tone (off by default) |
 
 Deep links: every work has its own address, e.g. `/#/main/the-first-picture`; the doorway view is
 `/#/room`. A deep link skips the opening card.

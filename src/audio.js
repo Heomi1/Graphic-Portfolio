@@ -1,9 +1,27 @@
-// Synthesised sound, so there are no audio files to load: soft footsteps on a wooden floor
-// and a faint room tone. Off by default; browsers only allow audio after a user gesture anyway.
+// Footsteps on a wooden floor, cut from a recording (public/sound/footsteps-wood.mp3: seven steps,
+// one every STEP_SLOT seconds), and a faint synthesised room tone. Until the recording has loaded,
+// a synthesised step stands in. Off by default; browsers only allow audio after a user gesture anyway.
+const STEP_URL = `${import.meta.env.BASE_URL}sound/footsteps-wood.mp3`;
+const STEP_SLOT = 0.5; // seconds between steps in the file
+const STEP_LEN = 0.44; // seconds to play of each (the step plus its fade)
+
 export class GallerySound {
   constructor() {
     this.enabled = false;
     this.ctx = null;
+    this.steps = null; // decoded recording
+    this.lastStep = -1;
+  }
+
+  loadSteps() {
+    fetch(STEP_URL)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then((buf) => new Promise((res, rej) => this.ctx.decodeAudioData(buf, res, rej)))
+      .then((audio) => {
+        this.steps = audio;
+        this.stepCount = Math.max(1, Math.round(audio.duration / STEP_SLOT));
+      })
+      .catch(() => {}); // keep the synthesised step
   }
 
   init() {
@@ -13,6 +31,7 @@ export class GallerySound {
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(ctx.destination);
+    this.loadSteps();
 
     // short noise burst reused for every step
     const len = Math.floor(ctx.sampleRate * 0.25);
@@ -51,6 +70,7 @@ export class GallerySound {
 
   footstep(strength = 1) {
     if (!this.enabled || !this.ctx) return;
+    if (this.steps) return this.recordedStep(strength);
     const ctx = this.ctx;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -75,5 +95,20 @@ export class GallerySound {
     src.connect(click).connect(g2).connect(this.master);
     src.start(t);
     src.stop(t + 0.25);
+  }
+
+  // one of the recorded steps, never the same one twice running, a touch varied in pitch and level
+  recordedStep(strength) {
+    const ctx = this.ctx;
+    let i = Math.floor(Math.random() * this.stepCount);
+    if (this.stepCount > 1 && i === this.lastStep) i = (i + 1) % this.stepCount;
+    this.lastStep = i;
+    const src = ctx.createBufferSource();
+    src.buffer = this.steps;
+    src.playbackRate.value = 0.94 + Math.random() * 0.12;
+    const g = ctx.createGain();
+    g.gain.value = (0.45 + 0.4 * strength) * (0.85 + Math.random() * 0.15);
+    src.connect(g).connect(this.master);
+    src.start(ctx.currentTime, i * STEP_SLOT, STEP_LEN);
   }
 }

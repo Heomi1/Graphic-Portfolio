@@ -20,7 +20,9 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   label as an on-screen card.
 - **Frames:** chosen per work by code name in `info.txt`; default `gilded-classic`.
 - **Languages:** Ukrainian and English with a toggle; remembered per visitor.
-- **Sound:** synthesised footsteps + room tone, off by default.
+- **Sound:** footsteps on wood cut from a recording the owner supplied ("footsteps on wood" by Dragon Studio), seven steps
+  packed 0.5 s apart in `public/sound/footsteps-wood.mp3`, played at random with slight pitch/level
+  variation; a synthesised step stands in until it loads. Synthesised room tone. Off by default.
 - **Content source:** the artist keeps one Google Drive folder per work (image + `info` Google Doc),
   grouped into room folders. The Drive folder is "Portfolio" (owned by the site owner, shared with
   the artist). It contains `_TEMPLATE - copy me` with a bilingual `info` doc to copy for new works.
