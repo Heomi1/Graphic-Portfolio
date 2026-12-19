@@ -6,8 +6,9 @@ focus, the next leads to the entrance wall with the artist's name and portrait (
 grid to go straight to it).
 
 The next scroll enters the room: four warm-beige walls under a ceiling with track lights, on herringbone
-parquet. From the doorway, points on the floor (one in front of every work) can be clicked to move there,
-with a dim + dissolve, like Street View; clicking a painting does the same. At a wall, scroll / swipe /
+parquet. The entrance wall is the outside of the room's door wall, and the visitor walks in through the
+door. From the doorway, points on the floor (one in front of every work) can be clicked to walk there,
+like Street View; clicking a painting does the same. At a wall, scroll / swipe /
 arrow keys walk from work to work and turn round the corners to the next wall; clicking a work walks up
 to it. Esc (or the **Room view** button) steps back from a close look, then returns to the doorway view.
 Ukrainian and English, switchable at any time.
@@ -41,7 +42,8 @@ content/
 
 - The number at the start of a folder name sets the order on the wall.
 - A folder that directly holds an image is a work; a folder of work folders is a group of works. For now
-  all works hang in one room, clockwise from the left wall in folder order; the room grows to fit them.
+  all works hang in one room, in folder order: the first 3 on the far wall, the next 2 on the door wall
+  (either side of the door), the rest shared between the side walls; the room grows to fit them.
 - Folders starting with `_` (for example `_TEMPLATE - copy me`) are ignored.
 - Recommended image size: 3000–4000 px on the long side. `npm run content` warns about smaller files.
 
@@ -72,7 +74,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | Path | What it does |
 |---|---|
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
-| `src/gallery/scene.js` | Room and entrance, walls, ceiling and track lights, floor points, camera walk and dissolve, lazy image loading |
+| `src/gallery/scene.js` | Room and entrance, walls, ceiling and track lights, floor points, camera walk (through the doorway), lazy image loading |
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |
 | `src/gallery/text.js` | Museum labels and wall lettering |
 | `src/gallery/textures.js` | Procedural plaster, herringbone parquet, wood, light pools and floor-point textures |

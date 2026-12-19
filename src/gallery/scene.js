@@ -8,25 +8,25 @@ import { createLabel, createWallText, SERIF, SANS } from './text.js';
 // One room, entered from the south through a doorway. Standing in the doorway you look north.
 // Walls are numbered clockwise from the left one: west (0), north (1), east (2), south (3).
 // Every wall is a group whose local axes match the old single wall: x runs left → right as seen
-// by someone facing it, z points out of the wall into the room, y is up. The foyer (the entrance
-// wall with the name and portrait) is a separate wall south of the room.
+// by someone facing it, z points out of the wall into the room, y is up. The entrance wall with the
+// name and portrait is the outside of the south wall, beside the doorway: the visitor walks from it
+// through the door into the room. Every move is a walk.
 const ROOM_H = 4.6;
 const FOYER_H = 6;
 const WALL_T = 0.3;
 const HANG_Y = 1.52;          // centre height of works (museum standard ~1.45–1.55 m)
 const ROOM_WALL = '#d8c8ac';  // warm beige
-const FOYER_WALL = '#ddd0b8';
 const LABEL_GAP = 0.16;
 const DOOR_W = 1.9;
 const DOOR_H = 2.9;
 const CORNER = 0.9;           // bare wall kept free at each corner
 const DOOR_CLEAR = 0.6;       // bare wall either side of the doorway
 const TRACK_OFF = 1.7;        // track lights run this far out from the wall
-const FOYER_GAP = 16;         // the foyer wall stands this far south of the room
+const FACADE_EXT = 9;         // the outside of the south wall runs on this far past the room
+const MAX_SPEED = 3.2;        // m/s: long walks across the room don't turn into a rush
 const MARKER_OFF = 1.6;       // floor points sit this far out from their wall
 const FOV = 42;
 const OVERVIEW_HFOV = 78;     // horizontal field of view standing in the doorway
-const TELEPORT_S = 1.35;      // dim + dissolve duration
 
 // Unity-style critically damped spring: smooth, interruptible motion.
 function smoothDamp(cur, target, state, key, smoothTime, dt) {
@@ -60,6 +60,7 @@ function floorUV(geometry, span) {
 }
 
 const ease = (t) => t * t * (3 - 2 * t);
+const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
   constructor(container, data, { lang, lowPower = false, onStop, onFocus, onFootstep, onProgress, onStopsChanged }) {
@@ -81,14 +82,13 @@ export class Gallery {
     this.walkPhase = 0;
     this.lastStepCount = 0;
     this.parallax = { x: 0, y: 0 };
-    this.teleport = null;
+    this.waypoints = [];   // e.g. the doorway, when a walk has to pass through it
     this.markerFade = 0;
 
     this.initRenderer();
     this.initWorld();
     this.layout();
     this.initLights();
-    this.initFader();
     this.resize();
     this.applyStop(true);
     this.timer = new THREE.Timer();
@@ -119,7 +119,9 @@ export class Gallery {
 
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
     this.camPos = new THREE.Vector3(0, 1.6, 4);
-    this.camLook = new THREE.Vector3(0, 1.4, 0);
+    this.camLook = new THREE.Vector3(0, 1.4, 0);  // the point looked at (drives the spotlights)
+    this.yaw = 0;
+    this.pitch = 0;
     this.fov = FOV;
   }
 
@@ -285,35 +287,32 @@ export class Gallery {
     return { work, room, frame, label, contentW, bayW };
   }
 
-  // Size the room so the works, in order, fill the walls clockwise without crowding:
-  // each work goes to the wall where its share of the total length falls.
+  // Works go clockwise in folder order: the side walls share whatever is left after the back
+  // (north) wall gets three and the door (south) wall two, one each side of the door.
+  // The room is then sized so every wall fits its works.
   planRoom(items) {
-    const total = items.reduce((s, it) => s + it.bayW, 0);
-    let D = 7;
-    for (let guard = 0; guard < 400; guard++) {
-      const W = Math.max(9, Math.round(D * 1.3 * 4) / 4);
-      const slots = [
-        { wall: 0, x0: CORNER, x1: D - CORNER },
-        { wall: 1, x0: CORNER, x1: W - CORNER },
-        { wall: 2, x0: CORNER, x1: D - CORNER },
-        { wall: 3, x0: CORNER, x1: W / 2 - DOOR_W / 2 - DOOR_CLEAR },
-        { wall: 3, x0: W / 2 + DOOR_W / 2 + DOOR_CLEAR, x1: W - CORNER },
-      ].map((s) => ({ ...s, items: [] }));
-      const lens = slots.map((s) => s.x1 - s.x0);
-      const perimeter = lens.reduce((a, b) => a + b, 0);
-      let acc = 0;
-      for (const it of items) {
-        const f = (acc + it.bayW / 2) / Math.max(total, 1e-6);
-        acc += it.bayW;
-        let edge = 0, k = 0;
-        while (k < slots.length - 1 && f * perimeter > edge + lens[k]) { edge += lens[k]; k++; }
-        slots[k].items.push(it);
-      }
-      const fits = slots.every((s, k) => s.items.reduce((a, it) => a + it.bayW, 0) <= lens[k] + 1e-6);
-      if (fits) return { W, D, slots };
-      D += 0.25;
-    }
-    throw new Error('room layout failed');
+    const n = items.length;
+    const nNorth = Math.min(3, n);
+    const nSouth = Math.min(2, n - nNorth);
+    const rest = n - nNorth - nSouth;
+    const nWest = Math.ceil(rest / 2);
+    const nEast = rest - nWest;
+    const take = (() => { let i = 0; return (k) => items.slice(i, (i += k)); })();
+    const west = take(nWest), north = take(nNorth), east = take(nEast), south = take(nSouth);
+    const southA = south.slice(0, Math.ceil(south.length / 2)), southB = south.slice(southA.length);
+    const len = (list) => list.reduce((s, it) => s + it.bayW, 0);
+
+    const doorSide = DOOR_W / 2 + DOOR_CLEAR + CORNER;
+    const W = Math.max(9, len(north) + 2 * CORNER, 2 * (Math.max(len(southA), len(southB)) + doorSide));
+    const D = Math.max(7, W * 0.65, len(west) + 2 * CORNER, len(east) + 2 * CORNER);
+    const slots = [
+      { wall: 0, x0: CORNER, x1: D - CORNER, items: west },
+      { wall: 1, x0: CORNER, x1: W - CORNER, items: north },
+      { wall: 2, x0: CORNER, x1: D - CORNER, items: east },
+      { wall: 3, x0: CORNER, x1: W / 2 - DOOR_W / 2 - DOOR_CLEAR, items: southA },
+      { wall: 3, x0: W / 2 + DOOR_W / 2 + DOOR_CLEAR, x1: W - CORNER, items: southB },
+    ];
+    return { W, D, slots };
   }
 
   placeWork(it, wall, x, bayW) {
@@ -365,9 +364,10 @@ export class Gallery {
     for (const wall of this.walls) {
       const L = wall.length;
       if (wall.id === 'south') {
-        this.wallBox(wall, -WALL_T, this.doorX0, 0, ROOM_H + 0.05);
-        this.wallBox(wall, this.doorX1, L + WALL_T, 0, ROOM_H + 0.05);
-        this.wallBox(wall, this.doorX0, this.doorX1, DOOR_H, ROOM_H + 0.05);
+        // runs on past the room and up to the foyer height: outside, it is the entrance facade
+        this.wallBox(wall, -WALL_T - FACADE_EXT, this.doorX0, 0, FOYER_H);
+        this.wallBox(wall, this.doorX1, L + WALL_T + FACADE_EXT, 0, FOYER_H);
+        this.wallBox(wall, this.doorX0, this.doorX1, DOOR_H, FOYER_H);
         this.skirting(wall, 0, this.doorX0);
         this.skirting(wall, this.doorX1, L);
         // a dark casing round the opening
@@ -380,7 +380,11 @@ export class Gallery {
         casing(0.07, DOOR_H + 0.07, this.doorX1 + 0.035, (DOOR_H + 0.07) / 2);
         casing(DOOR_W + 0.14, 0.07, W / 2, DOOR_H + 0.035);
       } else {
-        this.wallBox(wall, -WALL_T, L + WALL_T, 0, ROOM_H + 0.05);
+        // the south wall covers the south corners; a side wall stopping short of them leaves no
+        // end face flush with the entrance facade (that showed as a seam)
+        const x0 = wall.id === 'west' ? 0 : -WALL_T;
+        const x1 = wall.id === 'east' ? L : L + WALL_T;
+        this.wallBox(wall, x0, x1, 0, ROOM_H + 0.05);
         this.skirting(wall, 0, L);
       }
       // track along the wall, at the ceiling
@@ -389,30 +393,24 @@ export class Gallery {
       wall.group.add(track);
     }
 
-    // vestibule behind the doorway, so the opening reads as depth rather than a hole
-    const vestD = 2.6, vestW = DOOR_W + 1.4, vestH = DOOR_H + 0.5;
-    const vest = new THREE.Group();
-    vest.position.set(0, 0, D / 2);
-    const vm = this.wallMaterial('#cbbb9f');
-    const box = (w, h, d, x, y, z, mat = vm) => {
+    // the entrance hall outside the door: a ceiling and three plain walls
+    const hallD = 12, hallW = W + 2 * (WALL_T + FACADE_EXT);
+    const z0 = D / 2 + WALL_T;
+    const hall = (w, h, d, x, y, z, mat) => {
       const g = new THREE.BoxGeometry(w, h, d);
       wallUV(g, 1.6);
       const m = new THREE.Mesh(g, mat);
       m.position.set(x, y, z);
       m.receiveShadow = true;
-      vest.add(m);
+      this.scene.add(m);
     };
-    box(vestW, vestH, 0.2, 0, vestH / 2, vestD + WALL_T);
-    box(0.2, vestH, vestD, -vestW / 2, vestH / 2, WALL_T + vestD / 2);
-    box(0.2, vestH, vestD, vestW / 2, vestH / 2, WALL_T + vestD / 2);
-    box(vestW, 0.2, vestD, 0, vestH, WALL_T + vestD / 2, this.ceilingMat);
-    this.scene.add(vest);
-    const glow = new THREE.PointLight(0xffe2c0, 3, 4.5, 2);
-    glow.position.set(0, vestH - 0.4, D / 2 + WALL_T + vestD * 0.6);
-    this.scene.add(glow);
+    hall(hallW, 0.2, hallD, 0, FOYER_H + 0.1, z0 + hallD / 2, this.ceilingMat);
+    hall(hallW, FOYER_H, 0.3, 0, FOYER_H / 2, z0 + hallD + 0.15, this.wallMaterial());
+    hall(0.3, FOYER_H, hallD, -hallW / 2 - 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
+    hall(0.3, FOYER_H, hallD, hallW / 2 + 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
 
-    // floor: one big sheet under room, vestibule and foyer
-    const fz0 = -D / 2 - 2, fz1 = D / 2 + FOYER_GAP + 14;
+    // floor: one big sheet under the room and the foyer outside it
+    const fz0 = -D / 2 - 2, fz1 = D / 2 + 16;
     const floorGeo = new THREE.PlaneGeometry(W + 30, fz1 - fz0);
     floorGeo.rotateX(-Math.PI / 2);
     floorGeo.translate(0, 0, (fz0 + fz1) / 2);
@@ -471,10 +469,22 @@ export class Gallery {
   buildFoyer() {
     const { about } = this.data;
     const introW = 5.2;
-    const foyer = this.makeWall('foyer', new THREE.Vector3(-introW / 2, 0, this.D / 2 + FOYER_GAP), 0, introW, 9);
+    // the entrance wall is the outside of the south wall, its right edge a little left of the door
+    const ox = -DOOR_W / 2 - 0.9 - introW;
+    const foyer = this.makeWall('foyer', new THREE.Vector3(ox, 0, this.D / 2 + WALL_T), 0, introW, 9);
     this.foyer = foyer;
-    this.wallBox(foyer, -7, introW + 7, 0, FOYER_H, FOYER_WALL);
-    this.skirting(foyer, -7, introW + 7);
+    const facadeEnd = this.W / 2 + WALL_T + FACADE_EXT;
+    const doorL = -DOOR_W / 2 - ox, doorR = DOOR_W / 2 - ox; // the doorway, in this wall's coordinates
+    this.skirting(foyer, -facadeEnd - ox, doorL);
+    this.skirting(foyer, doorR, facadeEnd - ox);
+    const casing = (w, h, x, y) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
+      m.position.set(x, y, 0.015);
+      foyer.group.add(m);
+    };
+    casing(0.07, DOOR_H + 0.07, doorL - 0.035, (DOOR_H + 0.07) / 2);
+    casing(0.07, DOOR_H + 0.07, doorR + 0.035, (DOOR_H + 0.07) / 2);
+    casing(DOOR_W + 0.14, 0.07, (doorL + doorR) / 2, DOOR_H + 0.035);
 
     this.addText(foyer, (l) => [
       { text: about.tagline[l].toUpperCase(), family: SANS, size: 0.06, weight: 500, color: '#6d655b', tracking: 10 },
@@ -568,7 +578,8 @@ export class Gallery {
 
   updateSpots(dt) {
     const focus = this.camLook;
-    const nearest = [...this.exhibits]
+    const outside = this.camPos.z > this.D / 2 + WALL_T;
+    const nearest = this.exhibits.filter((e) => (e.wall === this.foyer) === outside)
       .sort((a, b) => a.pos.distanceToSquared(focus) - b.pos.distanceToSquared(focus))
       .slice(0, this.spots.length);
     const free = this.spots.filter((s) => !nearest.includes(s.userData.exhibit));
@@ -591,18 +602,6 @@ export class Gallery {
       if (s.userData.level < 1) s.userData.level = Math.min(1, s.userData.level + dt / 0.5);
       s.intensity = s.userData.full * ease(s.userData.level);
     }
-  }
-
-  // ---------- dim + dissolve ----------
-  initFader() {
-    const c = document.createElement('canvas');
-    c.className = 'fader';
-    Object.assign(c.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', opacity: '0' });
-    const dim = document.createElement('div');
-    Object.assign(dim.style, { position: 'absolute', inset: '0', background: '#0b0a09', pointerEvents: 'none', opacity: '0' });
-    this.container.append(c, dim);
-    this.fader = c;
-    this.dimmer = dim;
   }
 
   // ---------- stops ----------
@@ -628,8 +627,6 @@ export class Gallery {
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     this.renderer.setSize(w, h);
-    this.fader.width = Math.round(w * this.renderer.getPixelRatio());
-    this.fader.height = Math.round(h * this.renderer.getPixelRatio());
     const wasNarrow = this.stops.length ? this.narrow : null;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -690,17 +687,18 @@ export class Gallery {
   applyStop(jump) {
     const stop = this.stops[this.index];
     if (!stop) return;
-    this.target = this.viewFor(stop);
+    if (jump) this.via = null;
+    this.target = this.via || this.viewFor(stop);
     if (jump) this.snap();
   }
 
   // ---------- moving ----------
-  // Along the walls the visitor walks (also round a corner to the next wall);
-  // anything further, and to or from the doorway view, is a dim + dissolve.
-  walkable(from, to) {
-    if (!from || !to) return false;
-    if (from.type === 'intro' && to.type === 'intro') return true;
-    if (from.type !== 'work' || to.type !== 'work') return false;
+  // Every move is a walk. Between the entrance and a wall inside, the walk passes through the doorway.
+  inRoom(stop) { return stop && stop.type !== 'intro'; }
+
+  // works on the same or a neighbouring wall: a click there walks up close at once
+  nearby(from, to) {
+    if (!from || !to || from.type !== 'work' || to.type !== 'work') return false;
     if (from.wall === to.wall) return true;
     const d = (to.wall.order - from.wall.order + 4) % 4;
     return d === 1 || d === 3;
@@ -708,18 +706,16 @@ export class Gallery {
 
   go(index, { jump = false, arrive = false } = {}) {
     const i = THREE.MathUtils.clamp(index, 0, this.stops.length - 1);
-    if (this.teleport && this.teleport.t < 0.55 && !jump) return; // mid-dissolve: ignore
     const from = this.stops[this.index];
     if (i !== this.index && this.focused) this.setFocus(false, false);
     const to = this.stops[i];
-    const fly = !jump && i !== this.index && !this.walkable(from, to);
     this.index = i;
-    if (fly) {
-      this.pendingTeleport = true; // the switch happens in the next frame, right after a snapshot
-    } else {
-      this.applyStop(jump);
-      if (arrive) this.backOff(0.7);
-    }
+    // entrance <-> a wall inside: walk to the doorway first
+    const throughDoor = !jump && from && from !== to && this.inRoom(from) !== this.inRoom(to)
+      && from.type !== 'overview' && to.type !== 'overview';
+    this.via = throughDoor ? this.viewFor(this.stops[this.overviewIndex]) : null;
+    this.applyStop(jump);
+    if (arrive) this.backOff(0.7);
     this.cb.onStop?.(to, i);
   }
 
@@ -729,9 +725,18 @@ export class Gallery {
     this.camPos.addScaledVector(dir, -m);
   }
 
+  // yaw and pitch that look from a view's position at its look point
+  static aim(view) {
+    const d = view.look.clone().sub(view.pos);
+    return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.atan2(d.y, Math.hypot(d.x, d.z)) };
+  }
+
   snap() {
     this.camPos.copy(this.target.pos);
     this.camLook.copy(this.target.look);
+    const a = Gallery.aim(this.target);
+    this.yaw = a.yaw;
+    this.pitch = a.pitch;
     this.fov = this.target.fov;
     this.vel = {};
   }
@@ -794,7 +799,7 @@ export class Gallery {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.parallax.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.parallax.y = ((clientY - rect.top) / rect.height) * 2 - 1;
-    if (this.mode === 'overview' && !this.teleport) this.target = this.viewFor(this.stop);
+    if (this.mode === 'overview' && !this.via) this.target = this.viewFor(this.stop);
     const m = this.pickMarker(clientX, clientY);
     this.hoverMarker = m;
     if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
@@ -813,9 +818,9 @@ export class Gallery {
     if (!work) { if (this.focused) this.setFocus(false); return; }
     if (this.focused && this.stop.work === work) { this.setFocus(false); return; }
     if (this.index !== work.stopIndex) {
-      const far = !this.walkable(this.stop, this.stops[work.stopIndex]);
+      const far = !this.nearby(this.stop, this.stops[work.stopIndex]);
       this.go(work.stopIndex);
-      if (far) return; // a work on another wall: go there, look closer with a second click
+      if (far) return; // a work across the room: walk there, look closer with a second click
     }
     this.setFocus(true);
   }
@@ -876,14 +881,33 @@ export class Gallery {
   tick() {
     this.timer.update();
     const dt = Math.min(this.timer.getDelta(), 1 / 20);
+    // passing through the doorway on the way somewhere: once close, head on to the real target
+    if (this.via && this.camPos.distanceTo(this.via.pos) < 0.7) {
+      this.via = null;
+      this.target = this.viewFor(this.stop);
+    }
     const t = this.target;
     // smoothing time: larger is slower (v2: 25% longer = 20% slower walk)
     const st = this.focused ? 0.69 : 0.75;
     const prev = this.camPos.clone();
-    for (const k of ['x', 'y', 'z']) {
-      this.camPos[k] = smoothDamp(this.camPos[k], t.pos[k], this.vel, `p${k}`, st, dt);
-      this.camLook[k] = smoothDamp(this.camLook[k], t.look[k], this.vel, `l${k}`, st, dt);
-    }
+    // aim no further ahead than a walking pace allows, so long walks keep a steady speed
+    const goal = t.pos.clone();
+    const ahead = goal.clone().sub(this.camPos);
+    if (ahead.length() > MAX_SPEED * st) goal.copy(this.camPos).add(ahead.setLength(MAX_SPEED * st));
+    for (const k of ['x', 'y', 'z']) this.camPos[k] = smoothDamp(this.camPos[k], goal[k], this.vel, `p${k}`, st, dt);
+    // turn by angle, the short way round: walking round a corner turns the head with it
+    const aim = Gallery.aim(this.viewFor(this.stop));
+    // Walking in from the entrance wall, look through the doorway into the room as you go.
+    // Walking out, keep facing the room: you step back out through the door.
+    const doorZ = this.D / 2 + WALL_T;
+    const goingTo = this.via || t;
+    const enteringFromOutside = this.camPos.z > doorZ && goingTo.pos.z < doorZ && this.camPos.distanceTo(goingTo.pos) > 0.3;
+    const turnTo = enteringFromOutside
+      ? Gallery.aim({ pos: this.camPos, look: new THREE.Vector3(0, 1.45, this.D / 2 - 3) })
+      : this.via ? Gallery.aim(this.via) : aim;
+    const yawGoal = this.yaw + wrapAngle(turnTo.yaw - this.yaw);
+    this.yaw = smoothDamp(this.yaw, yawGoal, this.vel, 'yaw', st * 0.9, dt);
+    this.pitch = smoothDamp(this.pitch, turnTo.pitch, this.vel, 'pitch', st, dt);
     this.fov = smoothDamp(this.fov, t.fov, this.vel, 'fov', st, dt);
 
     // walking: a gentle head bob tied to distance travelled, with footsteps
@@ -893,16 +917,19 @@ export class Gallery {
     const steps = Math.floor(this.walkPhase / Math.PI);
     if (steps !== this.lastStepCount) {
       this.lastStepCount = steps;
-      if (speed > 0.35 && !this.teleport) this.cb.onFootstep?.(Math.min(speed / 3, 1));
+      if (speed > 0.35) this.cb.onFootstep?.(Math.min(speed / 3, 1));
     }
-    const bob = this.teleport ? 0 : Math.abs(Math.sin(this.walkPhase)) * 0.018 * Math.min(speed / 2, 1);
+    const bob = Math.abs(Math.sin(this.walkPhase)) * 0.018 * Math.min(speed / 2, 1);
 
     this.camera.position.set(this.camPos.x, this.camPos.y + bob, this.camPos.z);
-    this.camera.lookAt(this.camLook.x, this.camLook.y + bob * 0.5, this.camLook.z);
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     if (Math.abs(this.camera.fov - this.fov) > 1e-3) {
       this.camera.fov = this.fov;
       this.camera.updateProjectionMatrix();
     }
+    // the point being looked at, for choosing which works get the real spotlights
+    const reach = t.pos.distanceTo(t.look);
+    this.camera.getWorldDirection(this.camLook).multiplyScalar(reach).add(this.camPos);
 
     this.updateMarkers(dt);
     const moving = speed > 0.01 || this.camPos.distanceTo(t.pos) > 0.002;
@@ -911,31 +938,6 @@ export class Gallery {
       this.updateLoading();
     }
     this.renderer.render(this.scene, this.camera);
-
-    if (this.pendingTeleport) {
-      // keep what is on screen now, then move, and dissolve from the kept picture
-      this.pendingTeleport = false;
-      const g = this.fader.getContext('2d');
-      g.drawImage(this.renderer.domElement, 0, 0, this.fader.width, this.fader.height);
-      this.teleport = { t: 0, start: performance.now() };
-      this.applyStop(true);
-      this.backOff(0.45);
-      this.markerFade = this.mode === 'overview' ? 0 : this.markerFade;
-      this.updateSpots(0);
-      this.spots.forEach((s) => { s.userData.level = 1; s.intensity = s.userData.full; });
-    }
-    if (this.teleport) {
-      // real time, not frame time: a slow device must not stretch the dissolve (input waits on it)
-      this.teleport.t = (performance.now() - this.teleport.start) / 1000 / TELEPORT_S;
-      const p = Math.min(this.teleport.t, 1);
-      this.fader.style.opacity = String(1 - ease(Math.min(p / 0.8, 1)));
-      this.dimmer.style.opacity = String(0.55 * Math.sin(Math.PI * Math.min(p * 1.15, 1)));
-      if (p >= 1) {
-        this.teleport = null;
-        this.fader.style.opacity = '0';
-        this.dimmer.style.opacity = '0';
-      }
-    }
   }
 
   updateMarkers(dt) {

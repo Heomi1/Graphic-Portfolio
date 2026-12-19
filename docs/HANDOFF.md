@@ -55,16 +55,21 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
 - The single long wall is replaced by one room (owner's references: classic museum rooms, warm walls,
   herringbone floor, track lights). Decisions made with the owner:
   - one room for all works for now; several rooms may come later;
-  - works on all four walls, clockwise from the left wall in folder order, spread evenly; the room is
-    sized to fit (`planRoom` in `scene.js`);
+  - works on all four walls, spread evenly, in folder order: 3 on the far wall, 2 on the door wall
+    (one each side of the door), the rest on the side walls; the room is sized to fit (`planRoom` in
+    `scene.js`);
   - from the doorway: a fixed view with a gentle mouse parallax; one floor point per work; clicking a
-    point or a painting moves there with a dim + dissolve; scrolling forward starts at the left wall;
+    point or a painting walks there (the earlier dim + dissolve was replaced by walking at the owner's
+    request); scrolling forward starts at the left wall;
   - at a wall: scroll walks work to work, and at a corner walks and turns 90° to the next wall; the
     walk loops round the room; the entrance wall is reached only by walking (not visible from the doorway);
   - Esc steps back from a close look first, then returns to the doorway view; a "Room view" button does
     the same (phones);
   - ceiling with track lights, herringbone parquet, dark skirting, warm beige walls; no benches.
-  - The entrance wall (name, portrait) stays; one scroll from it enters the room.
+  - The entrance wall (name, portrait) stays; it is now the outside face of the door wall, left of the
+    door, under a short entrance hall. One scroll from it walks in through the door: the camera routes
+    via the doorway (`via` in `scene.js`) and looks into the room as it walks; walking back out goes
+    the same way.
 - Lighting: each work has a painted-on light pool (cheap, all always on) plus a small set of real
   shadow-casting spotlights that follow the visitor; pictures have a little self-light so works far
   from the real spotlights still read as lit.
