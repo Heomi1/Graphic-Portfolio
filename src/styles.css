@@ -152,7 +152,14 @@ dialog h2 { font-family: var(--serif); font-weight: 500; font-size: clamp(30px, 
   .menu { gap: 12px; font-size: 11.5px; }
   .about { grid-template-columns: 1fr; }
   .about-photo { max-width: 220px; }
-  .progress { flex: 3; }
+  .progress { flex: 1 1 auto; min-width: 0; }
+  .bottombar { gap: 8px; }
+  .arrows { flex: 0 0 auto; }
+  .place { max-width: 100%; white-space: nowrap; gap: 10px; }
+  .place .room { display: none; }
+  .place .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dots { max-width: none; flex-wrap: nowrap; gap: 0; }
+  .dot { width: 16px; }
   .hint { bottom: calc(var(--pad) + 96px); font-size: 12px; }
 }
 @media (max-width: 420px) {
