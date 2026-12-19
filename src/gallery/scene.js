@@ -23,6 +23,7 @@ const CORNER = 0.9;           // bare wall kept free at each corner
 const DOOR_CLEAR = 0.6;       // bare wall either side of the doorway
 const TRACK_OFF = 1.7;        // track lights run this far out from the wall
 const FACADE_EXT = 9;         // the outside of the south wall runs on this far past the room
+const STRIDE = 1.6; // metres per footstep, roughly (see planSteps)
 const MAX_SPEED = 3.2;        // m/s: long walks across the room don't turn into a rush
 const MARKER_OFF = 1.6;       // floor points sit this far out from their wall
 const FOV = 42;
@@ -716,7 +717,22 @@ export class Gallery {
     this.via = throughDoor ? this.viewFor(this.stops[this.overviewIndex]) : null;
     this.applyStop(jump);
     if (arrive) this.backOff(0.7);
+    this.planSteps(to);
     this.cb.onStop?.(to, i);
+  }
+
+  // Fit whole strides to the walk ahead: about one step per STRIDE metres (at least one), spread evenly,
+  // the first half a stride in. Neighbouring works on a wall are two steps apart.
+  planSteps(stop) {
+    const end = this.viewFor(stop).pos;
+    let len;
+    if (this.via) len = this.camPos.distanceTo(this.via.pos) + this.via.pos.distanceTo(end);
+    else len = this.camPos.distanceTo(end);
+    len = Math.max(len, 0.01);
+    const n = Math.max(1, Math.round(len / STRIDE));
+    this.stride = len / n;
+    this.walkPhase = Math.PI / 2;
+    this.lastStepCount = 0;
   }
 
   // start a little behind the target and drift in: used when arriving somewhere new
@@ -913,11 +929,11 @@ export class Gallery {
     // walking: a gentle head bob tied to distance travelled, with footsteps
     const moved = Math.hypot(this.camPos.x - prev.x, this.camPos.z - prev.z);
     const speed = dt > 0 ? moved / dt : 0;
-    this.walkPhase += moved / 0.75 * Math.PI;
+    this.walkPhase += moved / (this.stride || STRIDE) * Math.PI;
     const steps = Math.floor(this.walkPhase / Math.PI);
     if (steps !== this.lastStepCount) {
       this.lastStepCount = steps;
-      if (speed > 0.35) this.cb.onFootstep?.(Math.min(speed / 3, 1));
+      if (speed > 0.15) this.cb.onFootstep?.(Math.min(speed / 3, 1));
     }
     const bob = Math.abs(Math.sin(this.walkPhase)) * 0.018 * Math.min(speed / 2, 1);
 
