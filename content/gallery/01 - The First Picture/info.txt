@@ -1,0 +1,11 @@
+# Mirrors the "info" doc in Google Drive. The example text below is a placeholder until the artist fills it in.
+title_en: The First Picture
+title_uk: Перша картина
+year: 2026
+medium_en: Watercolour on paper
+medium_uk: Акварель на папері
+size_cm: 50 x 28
+frame: gilded-classic
+wall:
+description_en: A study of a plaster bust and an Ionic capital, painted in an academic still-life setting.
+description_uk: Етюд гіпсового бюста та іонічної капітелі в академічній постановці натюрморту.

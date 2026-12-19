@@ -1,0 +1,10 @@
+title_en: Black thin, wide
+title_uk: Демо: black-thin
+year: 2026
+medium_en: Demo crop of “The First Picture”
+medium_uk: Демо-фрагмент «Першої картини»
+size_cm: 70 x 24
+frame: black-thin
+wall: 
+description_en: Frame sample “black-thin”. This demo room will be removed once real works are added.
+description_uk: Зразок рами «black-thin». Цю демо-залу буде видалено, коли з’являться справжні роботи.

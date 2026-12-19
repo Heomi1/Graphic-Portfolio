@@ -1,0 +1,10 @@
+title_en: Oak thin, portrait
+title_uk: Демо: oak-thin
+year: 2026
+medium_en: Demo crop of “The First Picture”
+medium_uk: Демо-фрагмент «Першої картини»
+size_cm: 40 x 60
+frame: oak-thin
+wall: 
+description_en: Frame sample “oak-thin”. This demo room will be removed once real works are added.
+description_uk: Зразок рами «oak-thin». Цю демо-залу буде видалено, коли з’являться справжні роботи.

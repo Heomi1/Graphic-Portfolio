@@ -1,0 +1,186 @@
+// Reads content/ (a mirror of the Google Drive "Portfolio" folder) and produces
+//   public/media/…            web-sized images (small preview + large)
+//   src/generated/gallery.json  everything the site needs to lay out the gallery
+//
+// Folder rules (same as in Drive):
+//   content/_about/            about.txt (+ photo.*, signature.*)
+//   content/gallery/NN - Title/            a work (contains an image + info.txt)
+//   content/gallery/NN - Room/NN - Title/  a work inside a room (room.txt optional)
+//   Anything starting with "_" is skipped (e.g. "_TEMPLATE - copy me").
+//   The NN number decides the order.
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+import { parseInfo, parseSize, slugify, splitOrderName } from './parse-info.mjs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const CONTENT = path.join(ROOT, 'content');
+const OUT_MEDIA = path.join(ROOT, 'public', 'media');
+const OUT_JSON = path.join(ROOT, 'src', 'generated', 'gallery.json');
+
+const IMAGE_RE = /\.(jpe?g|png|webp|tiff?)$/i;
+const INFO_RE = /^(info|description)(\.(txt|md))?$/i;
+const FRAMES = ['gilded-classic', 'gilded-ornate', 'oak-thin', 'oak-wide', 'black-thin', 'white-gallery', 'none'];
+const DEFAULT_FRAME = 'gilded-classic';
+const PREVIEW_PX = 640;
+const LARGE_PX = 2560;
+
+const warnings = [];
+const warn = (msg) => warnings.push(msg);
+
+async function listDir(dir) {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    return entries.filter((e) => !e.name.startsWith('_') && !e.name.startsWith('.'))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  } catch {
+    return [];
+  }
+}
+
+async function readText(file) {
+  try { return await fs.readFile(file, 'utf8'); } catch { return null; }
+}
+
+async function findFile(dir, re) {
+  const entries = await listDir(dir);
+  const hit = entries.find((e) => e.isFile() && re.test(e.name));
+  return hit ? path.join(dir, hit.name) : null;
+}
+
+async function processImage(src, outBase) {
+  await fs.mkdir(path.dirname(path.join(OUT_MEDIA, outBase)), { recursive: true });
+  const img = sharp(src).rotate(); // respect EXIF orientation
+  const meta = await img.metadata();
+  const portraitSwap = (meta.orientation ?? 1) >= 5;
+  const width = portraitSwap ? meta.height : meta.width;
+  const height = portraitSwap ? meta.width : meta.height;
+  const write = async (px, suffix, quality) => {
+    const rel = `${outBase}-${suffix}.webp`;
+    await sharp(src).rotate()
+      .resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality })
+      .toFile(path.join(OUT_MEDIA, rel));
+    return `/media/${rel}`;
+  };
+  const preview = await write(PREVIEW_PX, 'preview', 78);
+  const large = await write(LARGE_PX, 'large', 90);
+  if (Math.max(width, height) < 2000) {
+    warn(`${path.relative(CONTENT, src)} is only ${width}×${height}px; it will look soft up close (3000–4000px recommended).`);
+  }
+  return { width, height, preview, large };
+}
+
+async function buildWork(dir, roomSlug) {
+  const folder = path.basename(dir);
+  const { order, name } = splitOrderName(folder);
+  const imageFile = await findFile(dir, IMAGE_RE);
+  if (!imageFile) { warn(`"${folder}" has no image, skipped.`); return null; }
+  const infoFile = await findFile(dir, INFO_RE);
+  const info = infoFile ? parseInfo(await readText(infoFile)) : {};
+  if (!infoFile) warn(`"${folder}" has no info file; using the folder name as title.`);
+
+  const slug = `${roomSlug}/${slugify(name) || order}`;
+  const image = await processImage(imageFile, slug);
+
+  let frame = (info.frame || '').trim().toLowerCase() || DEFAULT_FRAME;
+  if (!FRAMES.includes(frame)) { warn(`"${folder}": unknown frame "${frame}", using ${DEFAULT_FRAME}.`); frame = DEFAULT_FRAME; }
+
+  // Real size: from size_cm, otherwise 60 cm on the long side.
+  let size = parseSize(info.size_cm);
+  if (!size) {
+    const aspect = image.width / image.height;
+    size = aspect >= 1 ? { w: 60, h: 60 / aspect } : { w: 60 * aspect, h: 60 };
+  }
+  const wall = /^#?[0-9a-f]{6}$/i.test((info.wall || '').trim()) ? `#${info.wall.trim().replace('#', '')}` : null;
+
+  return {
+    id: slug,
+    order,
+    title: { en: info.title_en || name, uk: info.title_uk || info.title_en || name },
+    year: info.year || '',
+    medium: { en: info.medium_en || '', uk: info.medium_uk || info.medium_en || '' },
+    description: { en: info.description_en || '', uk: info.description_uk || info.description_en || '' },
+    sizeCm: { w: +size.w.toFixed(1), h: +size.h.toFixed(1) },
+    sizeLabel: info.size_cm ? info.size_cm.replace(/\s*[x×х]\s*/i, ' × ') + ' cm' : '',
+    frame,
+    matCm: info.mat_cm ? parseFloat(info.mat_cm) || 0 : null,
+    wall,
+    image,
+  };
+}
+
+async function isWorkDir(dir) {
+  return Boolean(await findFile(dir, IMAGE_RE));
+}
+
+async function buildAbout() {
+  const dir = path.join(CONTENT, '_about');
+  const raw = await readText(path.join(dir, 'about.txt'));
+  const info = raw ? parseInfo(raw, { multi: ['link'] }) : {};
+  const photoFile = await findFile(dir, /^photo\./i);
+  const signFile = await findFile(dir, /^signature\./i);
+  const out = {
+    name: { en: info.name_en || 'Artist', uk: info.name_uk || info.name_en || 'Художниця' },
+    tagline: { en: info.tagline_en || '', uk: info.tagline_uk || '' },
+    bio: { en: info.bio_en || '', uk: info.bio_uk || info.bio_en || '' },
+    email: info.email || '',
+    links: (info.link || []).map((l) => {
+      const [label, url] = l.split('|').map((s) => s.trim());
+      return { label, url };
+    }).filter((l) => l.url),
+    photo: null,
+    signature: null,
+  };
+  if (photoFile) out.photo = await processImage(photoFile, 'about/photo');
+  if (signFile) {
+    await fs.mkdir(path.join(OUT_MEDIA, 'about'), { recursive: true });
+    await sharp(signFile).resize({ width: 1200, withoutEnlargement: true }).png().toFile(path.join(OUT_MEDIA, 'about/signature.png'));
+    out.signature = '/media/about/signature.png';
+  }
+  return out;
+}
+
+async function main() {
+  await fs.rm(OUT_MEDIA, { recursive: true, force: true });
+  await fs.mkdir(OUT_MEDIA, { recursive: true });
+
+  const rooms = [];
+  const loose = { id: 'main', title: null, works: [] };
+  for (const entry of await listDir(path.join(CONTENT, 'gallery'))) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(CONTENT, 'gallery', entry.name);
+    if (await isWorkDir(dir)) {
+      const w = await buildWork(dir, 'main');
+      if (w) loose.works.push(w);
+      continue;
+    }
+    const { name } = splitOrderName(entry.name);
+    const roomSlug = slugify(name) || 'room';
+    const info = parseInfo((await readText(path.join(dir, 'room.txt'))) || '');
+    const room = {
+      id: roomSlug,
+      title: { en: info.title_en || name, uk: info.title_uk || info.title_en || name },
+      wall: /^#?[0-9a-f]{6}$/i.test((info.wall || '').trim()) ? `#${info.wall.trim().replace('#', '')}` : null,
+      works: [],
+    };
+    for (const sub of await listDir(dir)) {
+      if (!sub.isDirectory()) continue;
+      const w = await buildWork(path.join(dir, sub.name), roomSlug);
+      if (w) room.works.push(w);
+    }
+    if (room.works.length) rooms.push(room);
+  }
+  if (loose.works.length) rooms.unshift(loose);
+
+  const data = { generatedAt: new Date().toISOString(), about: await buildAbout(), rooms };
+  await fs.mkdir(path.dirname(OUT_JSON), { recursive: true });
+  await fs.writeFile(OUT_JSON, JSON.stringify(data, null, 2));
+
+  const count = rooms.reduce((n, r) => n + r.works.length, 0);
+  console.log(`Gallery built: ${rooms.length} room(s), ${count} work(s).`);
+  for (const w of warnings) console.warn(`  ⚠ ${w}`);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });

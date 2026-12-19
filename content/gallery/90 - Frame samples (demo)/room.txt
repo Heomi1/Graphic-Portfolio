@@ -1,0 +1,3 @@
+# Demo room: shows the frame styles using crops of the first picture. Delete this folder when real works arrive.
+title_en: Frame samples (demo)
+title_uk: Зразки рам (демо)

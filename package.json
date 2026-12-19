@@ -1,0 +1,30 @@
+{
+  "name": "graphic-portfolio",
+  "version": "1.0.0",
+  "description": "An art-gallery styled portfolio",
+  "scripts": {
+    "content": "node scripts/build-content.mjs",
+    "dev": "npm run content && vite",
+    "build": "npm run content && vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Heomi1/Graphic-Portfolio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Heomi1/Graphic-Portfolio/issues"
+  },
+  "homepage": "https://github.com/Heomi1/Graphic-Portfolio#readme",
+  "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/manrope": "^5.3.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6",
+    "vite": "^8.4.4"
+  },
+  "private": true,
+  "type": "module"
+}

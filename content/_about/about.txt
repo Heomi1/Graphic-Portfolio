@@ -1,0 +1,11 @@
+# Placeholder until the artist sends her photo, signature and text.
+# Put photo.jpg and signature.png next to this file.
+name_en: Artist Name
+name_uk: Ім'я Художниці
+tagline_en: Paintings and drawings
+tagline_uk: Живопис і графіка
+bio_en: This is placeholder text for the "About me" section. Here the artist will tell visitors about her training, her approach to academic painting, and what she is working on now.
+bio_uk: Це тимчасовий текст для розділу «Про мене». Тут художниця розповість про своє навчання, підхід до академічного живопису та над чим працює зараз.
+email: hello@example.com
+link: Instagram | https://instagram.com/
+link: Telegram | https://t.me/

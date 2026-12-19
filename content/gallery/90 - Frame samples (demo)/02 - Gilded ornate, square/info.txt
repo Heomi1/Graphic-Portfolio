@@ -1,0 +1,10 @@
+title_en: Gilded ornate, square
+title_uk: Демо: gilded-ornate
+year: 2026
+medium_en: Demo crop of “The First Picture”
+medium_uk: Демо-фрагмент «Першої картини»
+size_cm: 45 x 45
+frame: gilded-ornate
+wall: #2f4a42
+description_en: Frame sample “gilded-ornate” on a deep green wall. This demo room will be removed once real works are added.
+description_uk: Зразок рами «gilded-ornate». Цю демо-залу буде видалено, коли з’являться справжні роботи.
