@@ -3,3 +3,4 @@ dist/
 public/media/
 src/generated/
 .vercel
+.env*
