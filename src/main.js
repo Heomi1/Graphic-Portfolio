@@ -69,7 +69,30 @@ function renderStatic() {
 
 function setHint() {
   const h = $('#hint');
-  h.textContent = gallery?.focused ? t('focusHint') : (touchFirst ? t('hintTouch') : t('hint'));
+  const mode = gallery?.mode;
+  const key = gallery?.focused ? 'focusHint'
+    : mode === 'overview' ? 'overviewHint'
+    : mode === 'wall' ? 'wallHint'
+    : 'foyerHint';
+  h.textContent = t(touchFirst && STRINGS[lang][`${key}Touch`] ? `${key}Touch` : key);
+}
+
+// body classes for the three places a visitor can be: entrance, room view, at a wall
+let lastMode = null;
+function setMode() {
+  const mode = gallery.mode;
+  document.body.classList.toggle('at-foyer', mode === 'foyer');
+  document.body.classList.toggle('at-overview', mode === 'overview');
+  document.body.classList.toggle('at-wall', mode === 'wall');
+  if (mode !== lastMode) {
+    // a new kind of place: show its hint again for a while
+    lastMode = mode;
+    document.body.classList.remove('walked');
+    setHint();
+    hintUntil = performance.now() + 6000;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => document.body.classList.add('walked'), 6000);
+  }
 }
 
 function renderDots() {
@@ -86,21 +109,20 @@ function renderDots() {
 
 function stopName(stop) {
   if (stop.type === 'intro') return t('intro');
-  if (stop.type === 'end') return t('end');
-  if (stop.type === 'room') return stop.room.title[lang];
+  if (stop.type === 'overview') return t('roomView');
   return stop.work.data.title[lang];
 }
 
 function renderProgress(stop, i) {
   const workIdx = allWorks.findIndex((w) => stop.type === 'work' && w.id === stop.work.data.id);
-  const room = stop.type === 'work' ? stop.work.room : stop.type === 'room' ? stop.room : null;
+  const room = stop.type === 'work' ? stop.work.room : null;
   $('#place').innerHTML = stop.type === 'work'
     ? `${room?.title ? `<span class="room">${esc(room.title[lang])}</span>` : ''}<span class="title">${esc(stop.work.data.title[lang])}${stop.work.data.year ? `, ${esc(stop.work.data.year)}` : ''}</span><span class="count">${workIdx + 1} / ${allWorks.length}</span>`
     : `<span class="count">${esc(stopName(stop))}</span>`;
   [...$('#dots').children].forEach((d, k) => d.setAttribute('aria-current', String(k === i)));
   [...$('#dots').children].forEach((d, k) => d.setAttribute('aria-label', stopName(gallery.stops[k])));
   $('#prev').disabled = i === 0;
-  $('#next').disabled = i === gallery.stops.length - 1;
+  $('#next').disabled = !gallery.works.length; // the walk round the walls loops
 }
 
 // on phones the walk-up view shows the painting alone, with its label as an on-screen card
@@ -116,9 +138,10 @@ function renderCaption(work) {
 }
 
 let hintTimer = null;
+let hintUntil = 0; // a hint for a newly reached place stays at least this long
 function hideHintSoon() {
   clearTimeout(hintTimer);
-  hintTimer = setTimeout(() => document.body.classList.add('walked'), 2500);
+  hintTimer = setTimeout(() => document.body.classList.add('walked'), Math.max(2500, hintUntil - performance.now()));
 }
 
 // ---------- dialogs ----------
@@ -145,6 +168,7 @@ $('#btn-sound').addEventListener('click', () => {
 });
 $('#prev').addEventListener('click', () => { hideHintSoon(); gallery?.prev(); });
 $('#next').addEventListener('click', () => { hideHintSoon(); gallery?.next(); });
+$('#btn-room').addEventListener('click', () => { hideHintSoon(); if (gallery?.focused) gallery.setFocus(false, false); gallery?.toOverview(); });
 
 // ---------- opening scene ----------
 function introText(key, work) {
@@ -164,12 +188,11 @@ async function enterGallery(workId) {
     await galleryReady;
     setTimeout(() => $('#loader').classList.add('done'), 350);
   }
-  const stops = gallery.stops;
-  let target = workId ? stops.findIndex((s) => s.type === 'work' && s.work.data.id === workId) : -1;
-  if (target < 0) target = Math.max(stops.findIndex((s) => s.type === 'work'), 0);
-  // start one stop short and walk the last bit in
-  gallery.go(Math.max(target - 1, 0), { jump: true });
-  requestAnimationFrame(() => gallery.go(target));
+  // the next scroll leads to the entrance wall; a clicked work goes straight to its place in the room
+  const target = workId ? gallery.stops.findIndex((s) => s.type === 'work' && s.work.data.id === workId) : 0;
+  gallery.go(Math.max(target, 0), { jump: true, arrive: true });
+  lastMode = null; // the hint for where we land starts now, not while the card was up
+  setMode();
 }
 
 // ---------- boot ----------
@@ -221,8 +244,9 @@ async function boot() {
     onStop: (stop, i) => {
       renderProgress(stop, i);
       $('#live').textContent = stopName(stop);
+      setMode();
       if (intro?.active) return; // keep the address clean while the opening card is up
-      const id = stop.type === 'work' ? stop.work.data.id : stop.type === 'room' ? `room/${stop.room.id}` : '';
+      const id = stop.type === 'work' ? stop.work.data.id : stop.type === 'overview' ? 'room' : '';
       history.replaceState(null, '', id ? `#/${id}` : location.pathname);
     },
     onFocus: (on, stop) => {
@@ -238,7 +262,8 @@ async function boot() {
   renderDots();
 
   // deep link: #/room/work
-  const startIndex = hash ? gallery.stops.findIndex((s) => (s.type === 'work' && s.work.data.id === hash) || (s.type === 'room' && `room/${s.room.id}` === hash)) : 0;
+  const startIndex = hash === 'room' ? gallery.overviewIndex
+    : hash ? gallery.stops.findIndex((s) => s.type === 'work' && s.work.data.id === hash) : 0;
   gallery.go(Math.max(startIndex, 0), { jump: true });
   renderProgress(gallery.stops[gallery.index], gallery.index);
 

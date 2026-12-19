@@ -204,3 +204,132 @@ export function makeSoftShadow() {
     return [k, k, k];
   }), { repeat: false });
 }
+
+// Herringbone parquet in honey oak, tileable. Planks are drawn axis-aligned; the floor's UVs
+// turn the pattern 45° so it runs diagonally across the room.
+// The tile spans 2 plank lengths; returns the span in metres.
+export function makeHerringbone() {
+  const S = 2048;
+  const n = 5;                      // plank length = n × plank width
+  const L = S / 2, w = L / n;       // in pixels
+  const plankW = 0.09;              // metres
+  const span = (2 * n) * plankW;    // metres covered by one tile
+  const rand = rng(21);
+
+  const color = document.createElement('canvas');
+  color.width = color.height = S;
+  const rough = document.createElement('canvas');
+  rough.width = rough.height = S;
+  const cx = color.getContext('2d');
+  const rx = rough.getContext('2d');
+  rx.fillStyle = 'rgb(92,92,92)';
+  rx.fillRect(0, 0, S, S);
+
+  // one look per plank class, so planks cut by the tile edge match their copy on the other side
+  const looks = { h: [], v: [] };
+  for (const o of ['h', 'v']) {
+    for (let i = 0; i < 2 * n; i++) {
+      looks[o].push({
+        hue: 29 + rand() * 5, sat: 34 + rand() * 8, light: 45 + rand() * 7,
+        streaks: Array.from({ length: 9 }, () => ({ t: rand(), a: 0.04 + rand() * 0.09, lw: 0.6 + rand() * 1.6, wob: rand() * 6 })),
+        knot: rand() < 0.25 ? { t: rand(), s: rand() } : null,
+        rough: 66 + rand() * 24,
+      });
+    }
+  }
+  const mod = (a, b) => ((a % b) + b) % b;
+
+  const drawPlank = (x, y, pw, ph, look, horizontal) => {
+    if (x > S || y > S || x + pw < 0 || y + ph < 0) return;
+    cx.fillStyle = `hsl(${look.hue} ${look.sat}% ${look.light}%)`;
+    cx.fillRect(x, y, pw, ph);
+    // grain runs along the plank
+    for (const s of look.streaks) {
+      cx.strokeStyle = `rgba(70,40,18,${s.a})`;
+      cx.lineWidth = s.lw;
+      cx.beginPath();
+      if (horizontal) {
+        const yy = y + s.t * ph;
+        cx.moveTo(x, yy);
+        cx.bezierCurveTo(x + pw * 0.3, yy + s.wob - 3, x + pw * 0.7, yy - s.wob + 3, x + pw, yy);
+      } else {
+        const xx = x + s.t * pw;
+        cx.moveTo(xx, y);
+        cx.bezierCurveTo(xx + s.wob - 3, y + ph * 0.3, xx - s.wob + 3, y + ph * 0.7, xx, y + ph);
+      }
+      cx.stroke();
+    }
+    if (look.knot) {
+      const kx = horizontal ? x + look.knot.t * pw : x + pw * 0.5;
+      const ky = horizontal ? y + ph * 0.5 : y + look.knot.t * ph;
+      const grd = cx.createRadialGradient(kx, ky, 0, kx, ky, 9);
+      grd.addColorStop(0, 'rgba(70,40,20,0.35)');
+      grd.addColorStop(1, 'rgba(70,40,20,0)');
+      cx.fillStyle = grd;
+      cx.fillRect(kx - 10, ky - 10, 20, 20);
+    }
+    // seams
+    cx.strokeStyle = 'rgba(45,26,12,0.55)';
+    cx.lineWidth = 2;
+    cx.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
+    rx.fillStyle = `rgb(${look.rough},${look.rough},${look.rough})`;
+    rx.fillRect(x, y, pw, ph);
+    rx.strokeStyle = 'rgb(200,200,200)';
+    rx.lineWidth = 3;
+    rx.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
+  };
+
+  for (let m = -n - 2; m <= n + 2; m++) {
+    for (let k = -3 * n; k <= 3 * n; k++) {
+      const ox = k * w + m * L, oy = k * w - m * L;
+      const key = mod(k - n * m, 2 * n);
+      drawPlank(ox, oy, L, w, looks.h[key], true);
+      drawPlank(ox + L, oy - (L - w), w, L, looks.v[key], false);
+    }
+  }
+  return { map: canvasTexture(color, { srgb: true }), roughness: canvasTexture(rough), span };
+}
+
+// The pool of light a track spotlight throws on the wall: a tall soft oval, brightest just
+// above the middle. Used additively, so every work looks lit without a real light each.
+export function makeLightPool() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 512);
+  g.save();
+  g.scale(1, 2);
+  const grd = g.createRadialGradient(128, 118, 0, 128, 128, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.35, 'rgba(255,255,255,0.8)');
+  grd.addColorStop(0.65, 'rgba(255,255,255,0.32)');
+  grd.addColorStop(0.85, 'rgba(255,255,255,0.08)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  g.restore();
+  return canvasTexture(c, { srgb: true, repeat: false });
+}
+
+// Floor point to click, like a Street View marker: a soft ring with a bright core.
+export function makeMarker() {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const m = S / 2;
+  const glow = g.createRadialGradient(m, m, 0, m, m, m);
+  glow.addColorStop(0, 'rgba(255,255,255,0.32)');
+  glow.addColorStop(0.62, 'rgba(255,255,255,0.18)');
+  glow.addColorStop(0.8, 'rgba(255,255,255,0.05)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineWidth = 9;
+  g.beginPath(); g.arc(m, m, m * 0.66, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  g.beginPath(); g.arc(m, m, m * 0.16, 0, Math.PI * 2); g.fill();
+  return canvasTexture(c, { srgb: true, repeat: false });
+}

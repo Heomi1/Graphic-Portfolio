@@ -60,10 +60,19 @@ a { color: inherit; }
   content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border-radius: 50%;
   background: var(--ink); opacity: 0.35; transform: translate(-50%, -50%); transition: all 0.3s;
 }
-.dot-room::after, .dot-intro::after, .dot-end::after { width: 9px; height: 1.5px; border-radius: 0; }
+.dot-overview::after, .dot-intro::after { width: 9px; height: 1.5px; border-radius: 0; }
 .dot[aria-current='true']::after { opacity: 1; width: 7px; height: 7px; border-radius: 50%; }
 .dot:hover::after { opacity: 0.8; }
-.arrows { display: flex; gap: 8px; flex: 1; justify-content: flex-end; }
+.arrows { display: flex; gap: 8px; flex: 1; justify-content: flex-end; align-items: center; }
+/* back to the room view: shown only while at a wall */
+.room-btn {
+  display: none; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 12px; margin-right: 6px;
+  border-radius: 999px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+  background: rgba(20, 17, 14, 0.45); border: 1px solid rgba(241, 235, 226, 0.22);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: background 0.2s, border-color 0.2s;
+}
+.room-btn:hover { background: rgba(20, 17, 14, 0.65); border-color: rgba(241, 235, 226, 0.5); }
+body.at-wall .room-btn { display: inline-flex; }
 
 .hint {
   position: fixed; left: 50%; bottom: calc(var(--pad) + 74px); transform: translateX(-50%);
@@ -267,6 +276,8 @@ body:not(.in-intro) .bottombar, body:not(.in-intro) .hint { transition: opacity 
   .progress { flex: 1 1 auto; min-width: 0; }
   .bottombar { gap: 8px; }
   .arrows { flex: 0 0 auto; }
+  .room-btn span { display: none; }
+  .room-btn { width: 34px; padding: 0; justify-content: center; margin-right: 0; }
   .place { max-width: 100%; white-space: nowrap; gap: 10px; }
   .place .room { display: none; }
   .place .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

@@ -1,4 +1,5 @@
-// Turns wheel / trackpad / swipe / keyboard into "one step along the wall".
+// Turns wheel / trackpad / swipe / keyboard into "one step": along the walls, or between the
+// entrance, the room view and the walls.
 // Trackpads keep sending events after the fingers lift (inertia), so after each step
 // we ignore input until it goes quiet or a clearly new push starts.
 export function bindInput(el, gallery, { onActivity } = {}) {
@@ -75,13 +76,14 @@ export function bindInput(el, gallery, { onActivity } = {}) {
     down = null;
     if (moved < 6) { onActivity?.(); gallery.click(e.clientX, e.clientY); }
   });
+  // hover: cursor, floor-point highlight and, in the room view, a gentle parallax
   let hoverQueued = false;
   el.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || hoverQueued) return;
     hoverQueued = true;
     requestAnimationFrame(() => {
       hoverQueued = false;
-      el.style.cursor = gallery.pick(e.clientX, e.clientY) ? (gallery.focused ? 'zoom-out' : 'zoom-in') : (gallery.focused ? 'zoom-out' : 'default');
+      el.style.cursor = gallery.pointerMove(e.clientX, e.clientY);
     });
   });
 
@@ -91,8 +93,9 @@ export function bindInput(el, gallery, { onActivity } = {}) {
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { e.preventDefault(); step(1); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === 'Home') { onActivity?.(); gallery.go(0); }
-    else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
+    else if (k === 'End') { onActivity?.(); const last = gallery.works.at(-1); if (last) gallery.go(last.stopIndex); }
     else if (k === 'Enter') { onActivity?.(); gallery.setFocus(!gallery.focused); }
-    else if (k === 'Escape') gallery.setFocus(false);
+    // Esc: step back from a close look first, then go to the room view
+    else if (k === 'Escape') { if (gallery.focused) gallery.setFocus(false); else if (gallery.mode === 'wall') gallery.toOverview(); }
   });
 }
