@@ -26,5 +26,8 @@
     "vite": "^8.4.4"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  }
 }
