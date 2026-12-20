@@ -14,7 +14,8 @@ Getting round is mostly by clicking. Entering a room puts the visitor in its mid
 wall. From there the side arrows, ← / → or Q / E (a sideways swipe on phones) turn a quarter on the
 spot, so any of the four walls can be faced. Points on the floor (one in front of every work, one in
 each doorway) and the paintings and doorways themselves can be clicked to walk there. At a wall,
-scroll / swipe / arrow keys slide from work to work, turning round the corners and on round the room;
+scroll / swipe / arrow keys slide from work to work, turning round the corners and on round the room (but
+not along a wall without works: the slide stops at its corner);
 Esc (or the **Middle of the room** button) goes back to the middle, still facing that wall. The tour
 ends at a thank-you wall in the last room, where clicking the email address copies it. A click on a
 work walks up to it (the work and its label); a second click goes closer still, until the painting

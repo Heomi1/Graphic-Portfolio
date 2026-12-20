@@ -972,14 +972,23 @@ export class Gallery {
       return;
     }
     if (this.mode !== 'wall') return;
-    // clockwise round the room is left to right along each wall, wall after wall (west, north, east, south)
+    // clockwise round the room is left to right along each wall, wall after wall (west, north, east, south);
+    // the slide goes on round the corners and round the room, but never across a wall with no works
     const key = (s) => s.wall.order * this.S + s.cx;
     const loop = this.stops.map((s, i) => ({ s, i }))
       .filter(({ s }) => (s.type === 'work' || s.type === 'signoff') && s.space === st.space)
       .sort((a, b) => key(a.s) - key(b.s));
     if (loop.length < 2) return;
     const k = loop.findIndex((e) => e.i === this.index);
-    this.go(loop[(k + dir + loop.length) % loop.length].i);
+    const to = loop[(k + dir + loop.length) % loop.length];
+    // a wall without works can't be slid along: the slide stops at its corner instead of crossing it
+    const from = st.wall.order, wrapped = to.s.wall.order === from && (key(to.s) - key(st)) * dir < 0;
+    const turns = wrapped ? 4 : (((to.s.wall.order - from) * dir) % 4 + 4) % 4;
+    for (let j = 1; j < turns; j++) {
+      const w = (from + j * dir + 4) % 4;
+      if (!loop.some((e) => e.s.wall.order === w)) return;
+    }
+    this.go(to.i);
   }
 
   // back to the middle of the room the visitor is in, facing the wall they were at

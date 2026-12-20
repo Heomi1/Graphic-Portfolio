@@ -133,8 +133,9 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
 Decisions made with the owner at the start of v3:
 
 - Clicks are the main way round. Scrolling (wheel, trackpad, swipe, arrow keys) only slides along the
-  walls: from work to work, turning at the corners (as in v2), and looping round the room. Walls
-  without works are skipped. It never leaves the room. Scrolling in the middle of a room does nothing.
+  walls: from work to work, turning at the corners (as in v2), and looping round the room. A wall
+  without works can't be slid along: the slide stops at its corner (owner's choice), so a room with
+  an empty wall has two ends. It never leaves the room. Scrolling in the middle of a room does nothing.
   Scrolling during a close look walks on to the next work, standing back.
 - In each room the visitor stands in its middle (`facing` 0–3 in `scene.js`, the wall faced; the old
   doorway view and the 125° `turn` are gone). Turns are 90° on the spot, only in the middle: the side
