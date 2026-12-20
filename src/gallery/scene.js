@@ -766,7 +766,7 @@ export class Gallery {
     if (stop.type === 'overview') {
       // in the room's doorway, looking in
       const S = this.S;
-      const px = this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
+      const px = -this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
       if (this.turn) {
         // turned: a few steps in, looking back past the side wall to the works beside the entrance
         const s = this.turn;
