@@ -15,7 +15,7 @@ to work, turn round the corners, and go through the doorway into the next room. 
 email address copies it. A click on a work walks up to it (the work and its label); a second click
 goes closer still, until the painting fills the screen. Esc, scroll or a click steps back one level at a
 time, then Esc (or the **Room view** button) returns to the current room's doorway view. Resting the cursor at the left or
-right fifth of the screen for a moment turns (an arrow shows it is coming; phones get tap arrows at the
+right eighth (12.5%) of the screen for a moment turns (an arrow shows it is coming; phones get tap arrows at the
 edges): from the doorway view the visitor steps in and looks back at the works beside the entrance; at
 a wall, they look along the room. The other side, a scroll or Esc turns back. A jump across
 two or more rooms (Home, the dots, a deep link) fades to dark instead of walking through every room.

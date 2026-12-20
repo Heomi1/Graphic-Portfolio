@@ -975,7 +975,7 @@ export class Gallery {
   turnZone(clientX) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const f = (clientX - rect.left) / rect.width;
-    const dir = f < 0.2 ? -1 : f > 0.8 ? 1 : 0;
+    const dir = f < 0.125 ? -1 : f > 0.875 ? 1 : 0;
     return dir && this.canTurn(dir) ? dir : 0;
   }
 
