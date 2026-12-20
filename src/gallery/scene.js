@@ -550,14 +550,14 @@ export class Gallery {
       ex.lightPos = can.position.clone();
     }
 
-    // floor points: one in front of every work, and one inside each doorway between rooms
-    const spots = this.works.map((w) => ({ p: w.wall.toWorld(w.px, 0, MARKER_OFF), work: w, space: w.space }));
+    // floor points: one in front of every work, and one in each doorway between rooms (seen from both
+    // rooms; it leads to the other one)
+    const spots = this.works.map((w) => ({ p: w.wall.toWorld(w.px, 0, MARKER_OFF), work: w, spaces: [w.space] }));
     for (const sp of this.spaces) {
-      const next = this.spaces[sp.index + 1], prev = this.spaces[sp.index - 1];
-      if (next) spots.push({ p: this.doorPoint(sp, sp.exitWall, 1.5), space: sp, door: () => next.stopIndex });
-      if (prev) spots.push({ p: this.doorPoint(sp, 3, 1.5), space: sp, door: () => prev.stopIndex });
+      const next = this.spaces[sp.index + 1];
+      if (next) spots.push({ p: this.doorPoint(sp, sp.exitWall, -WALL_T), spaces: [sp, next], door: (here) => (here === sp ? next : sp).stopIndex });
     }
-    for (const { p, work, space, door } of spots) {
+    for (const { p, work, spaces, door } of spots) {
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(0.62, 0.62),
         new THREE.MeshBasicMaterial({ map: this.markerTex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 }),
@@ -565,7 +565,7 @@ export class Gallery {
       m.rotation.x = -Math.PI / 2;
       m.position.set(p.x, 0.012, p.z);
       m.renderOrder = 2;
-      Object.assign(m.userData, { work, space, door });
+      Object.assign(m.userData, { work, spaces, door });
       m.visible = false;
       this.scene.add(m);
       this.markers.push(m);
@@ -773,10 +773,12 @@ export class Gallery {
       const S = this.S;
       const px = -this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
       if (this.turn) {
-        // turned: a few steps in, looking back past the side wall to the works beside the entrance
         const s = this.turn;
-        const pos = stop.space.toWorld(-s * 0.1 * S, 1.62 + py, 0.04 * S);
-        const look = stop.space.toWorld(s * S / 2, 1.1, S / 2);
+        // stand across the room and look back about 125°: the side wall's doorway, the works beside the
+        // entrance and the entrance doorway are all in view
+        const x = -s * 0.3 * S, z = -0.1 * S, a = THREE.MathUtils.degToRad(125);
+        const pos = stop.space.toWorld(x, 1.62 + py, z);
+        const look = stop.space.toWorld(x + s * Math.sin(a) * 8, 1.2, z - Math.cos(a) * 8);
         const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
         pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
         return { pos, look, fov: this.overviewFov() };
@@ -1070,7 +1072,7 @@ export class Gallery {
     if (this.pickEmail(clientX, clientY)) { this.cb.onCopyEmail?.(this.data.about.email); return; }
     if (this.mode === 'overview') {
       const m = this.pickMarker(clientX, clientY);
-      if (m?.userData.door) { this.go(m.userData.door()); return; } // through the doorway to the next room's view
+      if (m?.userData.door) { this.go(m.userData.door(this.stop.space)); return; } // through the doorway to the next room's view
       const work = m ? m.userData.work : this.pick(clientX, clientY);
       if (work) this.go(work.stopIndex);
       return;
@@ -1203,7 +1205,7 @@ export class Gallery {
     const time = performance.now() / 1000;
     const here = this.stop?.space;
     for (const m of this.markers) {
-      m.visible = this.markerFade > 0.001 && m.userData.space === here;
+      m.visible = this.markerFade > 0.001 && m.userData.spaces.includes(here);
       const hover = m === this.hoverMarker;
       const s = (hover ? 1.18 : 1) * (1 + Math.sin(time * 2 + m.position.x) * 0.03);
       m.scale.setScalar(s);

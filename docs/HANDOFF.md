@@ -102,11 +102,13 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   back one level; Enter steps in.
 - Turning (`turn` -1 / 0 / 1, `turnBy`, `turnZone` in `scene.js`; edge dwell in `input.js`): the cursor
   resting 0.65 s in the outer 12.5% of the screen turns that way, with an arrow cue; the other edge,
-  scroll or Esc turns back. From the doorway view the turn steps in and looks back about 125° at the
-  corner, so the works beside the entrance show; at a wall it looks along the room. Phones get
+  scroll or Esc turns back. From the doorway view the turn crosses part of the room and looks back
+  about 125°, so the works beside the entrance show; at a wall it looks along the room. Phones get
   tappable edge arrows. Not while zoomed in or walking.
-- Floor points also sit 1.5 m inside each doorway between rooms: clicking one walks to that room's
-  doorway view. All floor points are 10% more transparent than before (0.65, 0.9 on hover).
+- A floor point sits in each doorway between rooms, shared by both rooms; clicking it walks to the
+  other room's doorway view. It is out of the straight-ahead room view (kept uncluttered) and shows
+  once the visitor turns: the turned view stands across the room and looks back about 125°, taking
+  in the side wall's doorway, the works beside the entrance and the entrance doorway. All floor points are 10% more transparent than before (0.65, 0.9 on hover).
 - F1 toggles a clean view (`body.clean`): header, bottom bar, hints and turn arrows hidden.
 - The scene's reflection environment turns with the camera, so the polished floor never mirrors its
   bright panel as a white glare, whichever way a room faces.
