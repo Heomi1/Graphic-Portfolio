@@ -110,6 +110,19 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   once the visitor turns: the turned view stands across the room and looks back about 125°, taking
   in the side wall's doorway, the works beside the entrance and the entrance doorway. All floor points are 10% more transparent than before (0.65, 0.9 on hover).
 - F1 toggles a clean view (`body.clean`): header, bottom bar, hints and turn arrows hidden.
+- Version 2 review clean-up:
+  - the scene draws only when the picture changes (camera, fading light, a newly loaded image or
+    text); standing still it draws nothing, and the floor points' pulse is drawn at a third of the
+    frame rate;
+  - large images are swapped back to previews once the visitor is more than one work away, so
+    phones don't run out of graphics memory;
+  - Q / E turn from the keyboard;
+  - the content build caches encoded images by content hash (`node_modules/.cache/gallery-media`);
+  - removed: the unused plank-floor texture, the unused load-progress callback and the `room.txt`
+    wall colour (never shown); one door-casing helper; `focused` now derives from `zoom`; the page's
+    turn arrows use the scene's `turnAvailable`.
+- Not done (owner's choice): automated tests in the repository; the Playwright checks used during
+  development were kept outside it.
 - The scene's reflection environment turns with the camera, so the polished floor never mirrors its
   bright panel as a white glare, whichever way a room faces.
 - `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,

@@ -82,10 +82,8 @@ function fadeThrough(move) {
 
 // the turn arrows: which way the visitor can turn from here
 function updateTurnButtons() {
-  const type = gallery?.stop?.type;
-  const ok = (dir) => ['overview', 'work', 'signoff'].includes(type) && !gallery.focused && (gallery.turn === 0 || gallery.turn === -dir);
-  $('#turn-left').hidden = !ok(-1);
-  $('#turn-right').hidden = !ok(1);
+  $('#turn-left').hidden = !gallery?.turnAvailable(-1);
+  $('#turn-right').hidden = !gallery?.turnAvailable(1);
 }
 $('#turn-left').addEventListener('click', () => { hideHintSoon(); gallery?.turnBy(-1); });
 $('#turn-right').addEventListener('click', () => { hideHintSoon(); gallery?.turnBy(1); });
@@ -102,12 +100,10 @@ function setHint() {
   h.textContent = t(touchFirst && STRINGS[lang][`${key}Touch`] ? `${key}Touch` : key);
 }
 
-// body classes for the three places a visitor can be: entrance, room view, at a wall
+// where the visitor is (entrance, room view, at a wall): a body class for the styles, and the hint
 let lastMode = null;
 function setMode() {
   const mode = gallery.mode;
-  document.body.classList.toggle('at-foyer', mode === 'foyer');
-  document.body.classList.toggle('at-overview', mode === 'overview');
   document.body.classList.toggle('at-wall', mode === 'wall');
   if (mode !== lastMode) {
     // a new kind of place: show its hint again for a while
@@ -329,7 +325,7 @@ async function boot() {
       setHint();
       updateTurnButtons();
     },
-    onFocus: (on, stop) => {
+    onFocus: (on) => {
       updateTurnButtons();
       document.body.classList.toggle('focused', on);
       setHint();

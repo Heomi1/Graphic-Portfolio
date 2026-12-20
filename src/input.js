@@ -107,6 +107,7 @@ export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === 'Home') { onActivity?.(); gallery.go(0); }
     else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
+    else if (k === 'q' || k === 'Q' || k === 'e' || k === 'E') { onActivity?.(); gallery.turnBy(k.toLowerCase() === 'q' ? -1 : 1); }
     else if (k === 'Enter') { onActivity?.(); if (gallery.zoom < 2) gallery.zoomIn(); else gallery.setFocus(false); }
     // Esc: step back one level from a close look first, then go to the room view
     else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.stepBack(); else if (gallery.turn) gallery.turnBy(-gallery.turn); else if (gallery.mode === 'wall') gallery.toOverview(); }

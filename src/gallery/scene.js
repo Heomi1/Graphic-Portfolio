@@ -73,12 +73,12 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn }) {
     this.container = container;
     this.data = data;
     this.lang = lang;
     this.lowPower = lowPower;
-    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn };
+    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn };
     this.works = [];       // placed works, in walking order
     this.spaces = [];      // the rooms, each with its four walls
     this.anchors = [];     // foyer, then per room its doorway view and works, then the thank-you note
@@ -87,7 +87,6 @@ export class Gallery {
     this.markers = [];     // floor points
     this.texts = [];       // redrawn on language change
     this.index = 0;
-    this.focused = false;
     this.turn = 0; // -1 turned left, 1 turned right, 0 facing ahead
     this.zoom = 0; // 0 standing back, 1 close (work + label), 2 closer (the painting fills the view)
     this.fadeToken = null;
@@ -97,6 +96,9 @@ export class Gallery {
     this.parallax = { x: 0, y: 0 };
     this.path = [];        // doorways still to pass on the current walk
     this.markerFade = 0;
+    this.frameCount = 0;
+    this.needsRender = true; // something changed that the camera alone wouldn't show (a texture, text, light)
+    this.lastView = { pos: new THREE.Vector3(Infinity, 0, 0), quat: new THREE.Quaternion(), fov: 0 };
 
     this.initRenderer();
     this.initWorld();
@@ -438,9 +440,9 @@ export class Gallery {
       ], cx, 1.72, { width: SIGN_W, align: 'center' });
       this.emailMesh = email.mesh;
     }
-    const ex = this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
+    this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
     this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
-    this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0, exhibit: ex });
+    this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0 });
   }
 
   // a wall from x0 to x1 (local) up to height h, with a doorway of width dw in its middle
@@ -451,15 +453,19 @@ export class Gallery {
     this.wallBox(wall, d0, d1, DOOR_H, h);
     this.skirting(wall, Math.max(x0, 0), d0);
     this.skirting(wall, d1, Math.min(x1, L));
-    // a dark casing round the opening
-    const casing = (w, ch, x, y) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, ch, 0.03), this.skirtingMat);
+    this.doorCasing(wall, d0, d1);
+  }
+
+  // a dark casing round a doorway from x0 to x1 (local)
+  doorCasing(wall, x0, x1) {
+    const piece = (w, h, x, y) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
       m.position.set(x, y, 0.015);
       wall.group.add(m);
     };
-    casing(0.07, DOOR_H + 0.07, d0 - 0.035, (DOOR_H + 0.07) / 2);
-    casing(0.07, DOOR_H + 0.07, d1 + 0.035, (DOOR_H + 0.07) / 2);
-    casing(dw + 0.14, 0.07, L / 2, DOOR_H + 0.035);
+    piece(0.07, DOOR_H + 0.07, x0 - 0.035, (DOOR_H + 0.07) / 2);
+    piece(0.07, DOOR_H + 0.07, x1 + 0.035, (DOOR_H + 0.07) / 2);
+    piece(x1 - x0 + 0.14, 0.07, (x0 + x1) / 2, DOOR_H + 0.035);
   }
 
   // walls, doorways, floor, ceilings, tracks and floor points
@@ -586,14 +592,7 @@ export class Gallery {
     const doorL = -DOOR_W / 2 - ox, doorR = DOOR_W / 2 - ox; // the doorway, in this wall's coordinates
     this.skirting(foyer, -(S / 2 + WALL_T + FACADE_EXT) - ox, doorL);
     this.skirting(foyer, doorR, S / 2 + WALL_T - ox);
-    const casing = (w, h, x, y) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
-      m.position.set(x, y, 0.015);
-      foyer.group.add(m);
-    };
-    casing(0.07, DOOR_H + 0.07, doorL - 0.035, (DOOR_H + 0.07) / 2);
-    casing(0.07, DOOR_H + 0.07, doorR + 0.035, (DOOR_H + 0.07) / 2);
-    casing(DOOR_W + 0.14, 0.07, (doorL + doorR) / 2, DOOR_H + 0.035);
+    this.doorCasing(foyer, doorL, doorR);
 
     this.addText(foyer, (l) => [
       { text: about.tagline[l].toUpperCase(), family: SANS, size: 0.06, weight: 500, color: '#6d655b', tracking: 10 },
@@ -608,6 +607,7 @@ export class Gallery {
         sig.material.needsUpdate = true;
         const a = t.image.width / t.image.height;
         sig.scale.set(0.9, 0.9 / a, 1);
+        this.needsRender = true;
       });
       sig.position.set(1.2, 1.15, 0.003);
       foyer.group.add(sig);
@@ -754,6 +754,7 @@ export class Gallery {
     this.camera.updateProjectionMatrix();
     if (wasNarrow !== this.narrow) this.buildStops();
     this.applyStop(false);
+    this.needsRender = true;
   }
 
   distanceFor(viewW, viewH) {
@@ -946,6 +947,7 @@ export class Gallery {
   }
 
   get stop() { return this.stops[this.index]; }
+  get focused() { return this.zoom > 0; }
   get mode() { const t = this.stop?.type; return t === 'work' || t === 'signoff' ? 'wall' : t === 'overview' ? 'overview' : 'foyer'; }
 
   // the walk is one line: entrance, room 1, room 2 … the thank-you note
@@ -962,11 +964,16 @@ export class Gallery {
 
   // ---------- turning ----------
   // Rest the cursor at a screen edge (or tap an edge arrow on phones) to turn; the other edge turns back.
-  canTurn(dir) {
-    if (this.fadeToken || this.focused || this.path.length) return false;
+  // whether this place allows a turn that way at all (the page shows its turn arrows by this)
+  turnAvailable(dir) {
     const t = this.stop?.type;
-    if (t !== 'overview' && t !== 'work' && t !== 'signoff') return false;
+    if (this.focused || (t !== 'overview' && t !== 'work' && t !== 'signoff')) return false;
     return this.turn === 0 || this.turn === -dir;
+  }
+
+  // …and whether it can happen now (not mid-walk or mid-fade)
+  canTurn(dir) {
+    return !this.fadeToken && !this.path.length && this.turnAvailable(dir);
   }
 
   turnBy(dir) {
@@ -995,7 +1002,6 @@ export class Gallery {
     if (level === this.zoom) return;
     if (level && this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
     this.zoom = level;
-    this.focused = level > 0;
     if (level) this.ensureLoaded(stop.work, 'large');
     if (apply && !this.fadeToken) this.applyStop(false);
     this.cb.onFocus?.(this.focused, stop, level);
@@ -1058,6 +1064,7 @@ export class Gallery {
     this.parallax.y = ((clientY - rect.top) / rect.height) * 2 - 1;
     if (this.mode === 'overview' && !this.path.length && !this.fadeToken) this.target = this.viewFor(this.stop);
     const m = this.pickMarker(clientX, clientY);
+    if (m !== this.hoverMarker) this.needsRender = true;
     this.hoverMarker = m;
     if (this.pickEmail(clientX, clientY)) return 'copy';
     if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
@@ -1092,8 +1099,10 @@ export class Gallery {
   }
 
   // ---------- lazy image loading ----------
-  loadInto(mesh, url, onDone) {
+  // `current` (optional): checked when the image arrives; if it says no, the image is dropped unused
+  loadInto(mesh, url, onDone, current = () => true) {
     this.textureLoader.load(url, (t) => {
+      if (!current()) { t.dispose(); return; }
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = this.maxAniso;
       const mat = mesh.material;
@@ -1106,24 +1115,26 @@ export class Gallery {
       mat.emissiveIntensity = 0.3;
       mat.needsUpdate = true;
       if (old) old.dispose();
+      this.needsRender = true;
       onDone?.();
     });
   }
 
+  // Show a work at `level` ('preview' or 'large'). Going back down to the preview frees the large
+  // image's memory: phones run out of graphics memory if every large image visited stays loaded.
   ensureLoaded(entry, level) {
-    const rank = { none: 0, preview: 1, large: 2 };
-    if (rank[entry.loaded] >= rank[level] || entry.loading === level) return;
+    const wanted = entry.loading || entry.loaded;
+    if (wanted === level) return;
     entry.loading = level;
     const url = level === 'large' ? entry.data.image.large : entry.data.image.preview;
     this.loadInto(entry.frame.picture, url, () => {
-      if (rank[level] > rank[entry.loaded]) entry.loaded = level;
+      entry.loaded = level;
       entry.loading = null;
-      this.cb.onProgress?.(this.works.filter((w) => w.loaded !== 'none').length, this.works.length);
-    });
+    }, () => entry.loading === level); // a later request (e.g. walked on) wins
   }
 
   updateLoading() {
-    // every work gets its preview; the ones either side of where the visitor stands, the large image
+    // every work has its preview; the one where the visitor stands and its neighbours, the large image
     const s = this.stop;
     for (const w of this.works) {
       const near = s?.type === 'work' && Math.abs(w.order - s.work.order) <= 1;
@@ -1135,6 +1146,7 @@ export class Gallery {
     this.lang = lang;
     for (const t of this.texts) t.redraw(lang);
     this.renderer.shadowMap.needsUpdate = true;
+    this.needsRender = true;
     this.applyStop(false);
   }
 
@@ -1190,18 +1202,34 @@ export class Gallery {
     const reach = t.pos.distanceTo(t.look);
     this.camera.getWorldDirection(this.camLook).multiplyScalar(reach).add(this.camPos);
 
-    this.updateMarkers(dt);
+    const pulsing = this.updateMarkers(dt);
     const moving = speed > 0.01 || this.camPos.distanceTo(t.pos) > 0.002;
-    if (this.frameCount++ % 10 === 0 || moving || this.spots.some((s) => s.userData.level < 1)) {
+    const fading = this.spots.some((s) => s.userData.level < 1);
+    if (this.frameCount++ % 10 === 0 || moving || fading) {
       this.updateSpots(dt);
       this.updateLoading();
     }
-    this.renderer.render(this.scene, this.camera);
+    // Draw only when the picture changes: the camera moved or turned, a light is fading, an image or
+    // text arrived. Standing still, nothing is drawn, which spares phone batteries. The floor points'
+    // slow pulse is drawn at a third of the frame rate.
+    const v = this.lastView;
+    const viewChanged = v.pos.distanceToSquared(this.camera.position) > 1e-10
+      || 1 - Math.abs(v.quat.dot(this.camera.quaternion)) > 1e-10 || v.fov !== this.camera.fov;
+    if (viewChanged || fading || this.needsRender || this.renderer.shadowMap.needsUpdate || (pulsing && this.frameCount % 3 === 0)) {
+      this.renderer.render(this.scene, this.camera);
+      v.pos.copy(this.camera.position);
+      v.quat.copy(this.camera.quaternion);
+      v.fov = this.camera.fov;
+      this.needsRender = false;
+    }
   }
 
+  // fades the floor points in and out and gives them a slow pulse; true while any is on screen
   updateMarkers(dt) {
     const want = this.mode === 'overview' ? 1 : 0;
+    const before = this.markerFade;
     this.markerFade += Math.sign(want - this.markerFade) * Math.min(Math.abs(want - this.markerFade), dt / 0.6);
+    if (this.markerFade !== before) this.needsRender = true;
     const time = performance.now() / 1000;
     const here = this.stop?.space;
     for (const m of this.markers) {
@@ -1211,6 +1239,6 @@ export class Gallery {
       m.scale.setScalar(s);
       m.material.opacity = this.markerFade * (hover ? 0.9 : 0.65);
     }
+    return this.markerFade > 0.001;
   }
 }
-Gallery.prototype.frameCount = 0;

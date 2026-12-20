@@ -14,7 +14,7 @@ to work, turn round the corners, and go through the doorway into the next room. 
 (foyer → room 1 → … → last room) and ends at a thank-you wall in the last room, where clicking the
 email address copies it. A click on a work walks up to it (the work and its label); a second click
 goes closer still, until the painting fills the screen. Esc, scroll or a click steps back one level at a
-time, then Esc (or the **Room view** button) returns to the current room's doorway view. Resting the cursor at the left or
+time, then Esc (or the **Room view** button) returns to the current room's doorway view. Q / E, or resting the cursor at the left or
 right eighth (12.5%) of the screen for a moment turns (an arrow shows it is coming; phones get tap arrows at the
 edges): from the doorway view the visitor steps in and looks back at the works beside the entrance; at
 a wall, they look along the room. The other side, a scroll or Esc turns back. A jump across
@@ -56,6 +56,8 @@ content/
   the fullest one.
 - Folders starting with `_` (for example `_TEMPLATE - copy me`) are ignored.
 - Recommended image size: 3000–4000 px on the long side. `npm run content` warns about smaller files.
+- Encoded images are cached in `node_modules/.cache/gallery-media` by content, so a build only encodes
+  new or changed images.
 
 ### info.txt
 
