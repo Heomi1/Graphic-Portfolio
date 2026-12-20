@@ -100,7 +100,8 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === 'Home') { onActivity?.(); gallery.go(0); }
     else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
-    else if (k === 'q' || k === 'Q' || k === 'e' || k === 'E') { onActivity?.(); gallery.turnBy(k.toLowerCase() === 'q' ? -1 : 1); }
+    // Q / E by the physical key, so they work in any keyboard layout (Ukrainian: Й / У)
+    else if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.ctrlKey && !e.metaKey && !e.altKey) { onActivity?.(); gallery.turnBy(e.code === 'KeyQ' ? -1 : 1); }
     else if (k === 'Enter') {
       onActivity?.();
       if (gallery.mode === 'foyer') gallery.enter();
