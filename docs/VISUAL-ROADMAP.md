@@ -160,3 +160,22 @@ renders, not yet in the site.
 | B4 | Environment map, floor reflections (1.3–1.4) | medium | small–medium |
 | B5 | Glass, canvas, frames (3.x) | medium | medium |
 | later | Details, props, motion, room sizes, laylight (2.5–2.7, 4, 5) | medium | ongoing |
+
+## Progress
+
+### A1: room shell in Blender (done, December 2026)
+
+- `scripts/blender/extract-layout.cjs` reads room 1's layout (room size, doorways, each work's
+  position, frame and image) and the site's camera views out of the running site (`npm run build`,
+  `npx vite preview --port 4173`, then `node scripts/blender/extract-layout.cjs layout.json`).
+- `scripts/blender/build_room.py` builds that room in Blender from the layout and renders it from the
+  same cameras: walls with doorways, plain ceiling, herringbone parquet as real planks (0.09 × 0.45 m,
+  per-plank tone and grain, polished), skirting, door casings, stone thresholds, the works in their
+  frames, one 3500 K spotlight per work on a ceiling track, and soft fill under the ceiling.
+  Run it with Blender's Python (`pip install bpy` in a venv; Blender 5.3).
+- Colour: Khronos PBR Neutral view transform with white balance 3300 K / tint −10. Checked on the
+  first picture: rendered hue and saturation match the source image (30°, 0.20 against 30°, 0.19).
+- Renders and side-by-side comparisons with the site: `docs/renders/a1/` (Cycles, 96 samples,
+  denoised; about 5 minutes a view at 1280 × 800 on 4 CPU cores).
+- Placeholders, left for later steps: the rooms beyond the doorways are plain boxes, labels are
+  blank cards, frames use simple materials (A3), and lighting is rendered, not yet baked (A5).
