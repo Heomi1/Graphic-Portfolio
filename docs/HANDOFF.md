@@ -100,6 +100,11 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
 - Two close-up levels (`zoom` 0 / 1 / 2 in `scene.js`): the first click walks up to the work and its
   label, a second click brings the framed painting to fill the view. Each Esc / scroll / click steps
   back one level; Enter steps in.
+- Turning (`turn` -1 / 0 / 1, `turnBy`, `turnZone` in `scene.js`; edge dwell in `input.js`): the cursor
+  resting 0.4 s in the outer 20% of the screen turns that way, with an arrow cue; the other edge,
+  scroll or Esc turns back. From the doorway view the turn steps in and looks back about 125° at the
+  corner, so the works beside the entrance show; at a wall it looks along the room. Phones get
+  tappable edge arrows. Not while zoomed in or walking.
 - The scene's reflection environment turns with the camera, so the polished floor never mirrors its
   bright panel as a white glare, whichever way a room faces.
 - `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,

@@ -73,12 +73,12 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn }) {
     this.container = container;
     this.data = data;
     this.lang = lang;
     this.lowPower = lowPower;
-    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade };
+    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn };
     this.works = [];       // placed works, in walking order
     this.spaces = [];      // the rooms, each with its four walls
     this.anchors = [];     // foyer, then per room its doorway view and works, then the thank-you note
@@ -88,6 +88,7 @@ export class Gallery {
     this.texts = [];       // redrawn on language change
     this.index = 0;
     this.focused = false;
+    this.turn = 0; // -1 turned left, 1 turned right, 0 facing ahead
     this.zoom = 0; // 0 standing back, 1 close (work + label), 2 closer (the painting fills the view)
     this.fadeToken = null;
     this.vel = {};
@@ -766,6 +767,15 @@ export class Gallery {
       // in the room's doorway, looking in
       const S = this.S;
       const px = this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
+      if (this.turn) {
+        // turned: a few steps in, looking back past the side wall to the works beside the entrance
+        const s = this.turn;
+        const pos = stop.space.toWorld(-s * 0.1 * S, 1.62 + py, 0.12 * S);
+        const look = stop.space.toWorld(s * S / 2, 1.35, S / 2);
+        const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
+        pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
+        return { pos, look, fov: this.overviewFov() };
+      }
       return {
         pos: stop.space.toWorld(px, 1.62 + py, S / 2 + 0.25),
         look: stop.space.toWorld(0, 1.3, -S / 2),
@@ -799,6 +809,10 @@ export class Gallery {
       v = { x: stop.cx, y: 1.5, d, lookY };
     }
     v.d = Math.min(v.d, wall.reach);
+    if (this.turn && !this.focused) {
+      // turned at the wall: look along the room, towards the next (or previous) wall
+      return { pos: wall.toWorld(v.x, v.y, v.d), look: wall.toWorld(v.x + this.turn * 6, 1.45, v.d + 1.2), fov: FOV };
+    }
     return { pos: wall.toWorld(v.x, v.y, v.d), look: wall.toWorld(v.x, v.lookY, 0), fov: FOV };
   }
 
@@ -852,6 +866,7 @@ export class Gallery {
     this.index = i;
     this.path = [];
     this.fadeToken = null;
+    if (this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
     const from = this.regionOf(this.camPos), toRegion = to.space ? to.space.index : -1;
     if (!jump && Math.abs(toRegion - from) >= 2 && this.cb.onFade) {
       // a long way (through other rooms): fade to dark, move there, fade back in
@@ -935,6 +950,33 @@ export class Gallery {
     const s = this.stop?.space;
     const i = s ? s.stopIndex : this.overviewIndex;
     if (i !== this.index) this.go(i);
+    else if (this.turn) this.turnBy(-this.turn);
+  }
+
+  // ---------- turning ----------
+  // Rest the cursor at a screen edge (or tap an edge arrow on phones) to turn; the other edge turns back.
+  canTurn(dir) {
+    if (this.fadeToken || this.focused || this.path.length) return false;
+    const t = this.stop?.type;
+    if (t !== 'overview' && t !== 'work' && t !== 'signoff') return false;
+    return this.turn === 0 || this.turn === -dir;
+  }
+
+  turnBy(dir) {
+    if (!this.canTurn(dir)) return;
+    this.turn = this.turn ? 0 : dir;
+    this.applyStop(false);
+    this.planSteps(this.stop);
+    if (this.camPos.distanceTo(this.target.pos) < 0.3) this.stride = Infinity; // turning on the spot: no steps
+    this.cb.onTurn?.(this.turn);
+  }
+
+  // the screen edge under the pointer that would turn, if any: -1 left, 1 right, 0 none
+  turnZone(clientX) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const f = (clientX - rect.left) / rect.width;
+    const dir = f < 0.2 ? -1 : f > 0.8 ? 1 : 0;
+    return dir && this.canTurn(dir) ? dir : 0;
   }
 
   setFocus(on, apply = true) { this.setZoom(on ? 1 : 0, apply); }
@@ -944,6 +986,7 @@ export class Gallery {
     const stop = this.stop;
     level = stop.type === 'work' ? THREE.MathUtils.clamp(level, 0, 2) : 0;
     if (level === this.zoom) return;
+    if (level && this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
     this.zoom = level;
     this.focused = level > 0;
     if (level) this.ensureLoaded(stop.work, 'large');

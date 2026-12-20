@@ -80,10 +80,21 @@ function fadeThrough(move) {
   }, 520);
 }
 
+// the turn arrows: which way the visitor can turn from here
+function updateTurnButtons() {
+  const type = gallery?.stop?.type;
+  const ok = (dir) => ['overview', 'work', 'signoff'].includes(type) && !gallery.focused && (gallery.turn === 0 || gallery.turn === -dir);
+  $('#turn-left').hidden = !ok(-1);
+  $('#turn-right').hidden = !ok(1);
+}
+$('#turn-left').addEventListener('click', () => { hideHintSoon(); gallery?.turnBy(-1); });
+$('#turn-right').addEventListener('click', () => { hideHintSoon(); gallery?.turnBy(1); });
+
 function setHint() {
   const h = $('#hint');
   const mode = gallery?.mode;
   const key = gallery?.zoom === 2 ? 'closeHint' : gallery?.focused ? 'focusHint'
+    : gallery?.turn ? 'turnedHint'
     : gallery?.stop?.type === 'signoff' ? 'signoffHint'
     : mode === 'overview' ? 'overviewHint'
     : mode === 'wall' ? 'wallHint'
@@ -293,6 +304,7 @@ async function boot() {
       $('#live').textContent = stopName(stop);
       setMode();
       setHint();
+      updateTurnButtons();
       if (stop.type === 'signoff') { document.body.classList.remove('walked'); hintUntil = performance.now() + 5000; hideHintSoon(); }
       if (captionWork && stop.work?.data !== captionWork) renderCaption(null);
       if (intro?.active) return; // keep the address clean while the opening card is up
@@ -300,7 +312,13 @@ async function boot() {
       history.replaceState(null, '', id ? `#/${id}` : location.pathname);
     },
     onFade: fadeThrough,
+    onTurn: () => {
+      if (captionWork) renderCaption(null);
+      setHint();
+      updateTurnButtons();
+    },
     onFocus: (on, stop) => {
+      updateTurnButtons();
       document.body.classList.toggle('focused', on);
       setHint();
     },
@@ -321,6 +339,10 @@ async function boot() {
   bindInput($('#stage'), gallery, {
     onActivity: hideHintSoon,
     onEscape: () => { if (!captionWork) return false; renderCaption(null); return true; },
+    onEdge: (dir) => {
+      $('#turn-left').classList.toggle('cue', dir < 0);
+      $('#turn-right').classList.toggle('cue', dir > 0);
+    },
   });
   resolveReady();
   if (!intro) requestAnimationFrame(() => setTimeout(() => $('#loader').classList.add('done'), 350));

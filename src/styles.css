@@ -89,6 +89,20 @@ body.walked:not(.focused) .hint { opacity: 0; }
 }
 .toast.show { opacity: 1; }
 
+/* turn arrows: a cue at the screen edge on PC, tappable buttons on phones */
+.turn {
+  position: fixed; top: 50%; z-index: 2; width: 44px; height: 64px; margin-top: -32px; padding: 10px;
+  border: 0; border-radius: 999px; background: rgba(20, 17, 14, 0.35); color: var(--ink);
+  opacity: 0; transition: opacity 0.3s; pointer-events: none;
+}
+.turn.left { left: 10px; }
+.turn.right { right: 10px; }
+.turn svg { width: 100%; height: 100%; }
+.turn.cue { opacity: 0.85; }
+@media (hover: none) {
+  .turn:not([hidden]) { opacity: 0.55; pointer-events: auto; }
+}
+
 /* dark veil for long jumps between rooms */
 .fade { position: fixed; inset: 0; z-index: 1; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.5s ease; }
 .fade.show { opacity: 1; }

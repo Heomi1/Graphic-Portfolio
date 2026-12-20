@@ -2,7 +2,7 @@
 // entrance, the room view and the walls.
 // Trackpads keep sending events after the fingers lift (inertia), so after each step
 // we ignore input until it goes quiet or a clearly new push starts.
-export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
+export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
   let acc = 0;
   let lockUntil = 0;
   let lastTime = 0;
@@ -14,6 +14,7 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
   const step = (dir) => {
     onActivity?.();
     if (gallery.focused) { gallery.stepBack(); return; }
+    if (gallery.turn) { gallery.turnBy(-gallery.turn); return; } // turned: scroll faces ahead again
     if (dir > 0) gallery.next(); else gallery.prev();
   };
 
@@ -84,8 +85,20 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
     requestAnimationFrame(() => {
       hoverQueued = false;
       el.style.cursor = gallery.pointerMove(e.clientX, e.clientY);
+      edge(gallery.turnZone(e.clientX));
     });
   });
+
+  // resting the cursor at a screen edge turns, after a short pause; an arrow shows it is coming
+  let edgeDir = 0, edgeTimer = 0;
+  const edge = (dir) => {
+    if (dir === edgeDir) return;
+    edgeDir = dir;
+    clearTimeout(edgeTimer);
+    onEdge?.(dir);
+    if (dir) edgeTimer = setTimeout(() => { edgeDir = 0; onEdge?.(0); onActivity?.(); gallery.turnBy(dir); }, 400);
+  };
+  el.addEventListener('pointerout', () => edge(0));
 
   window.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
@@ -96,6 +109,6 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
     else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
     else if (k === 'Enter') { onActivity?.(); if (gallery.zoom < 2) gallery.zoomIn(); else gallery.setFocus(false); }
     // Esc: step back one level from a close look first, then go to the room view
-    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.stepBack(); else if (gallery.mode === 'wall') gallery.toOverview(); }
+    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.stepBack(); else if (gallery.turn) gallery.turnBy(-gallery.turn); else if (gallery.mode === 'wall') gallery.toOverview(); }
   });
 }
