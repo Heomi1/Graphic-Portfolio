@@ -19,7 +19,7 @@ right eighth (12.5%) of the screen for a moment turns (an arrow shows it is comi
 edges): from the doorway view the visitor steps in and looks back at the works beside the entrance; at
 a wall, they look along the room. The other side, a scroll or Esc turns back. A jump across
 two or more rooms (Home, the dots, a deep link) fades to dark instead of walking through every room.
-Ukrainian and English, switchable at any time.
+F1 hides the menus and hints for a clean view (F1 again brings them back). Ukrainian and English, switchable at any time.
 
 Built with [Vite](https://vite.dev) and [three.js](https://threejs.org). Textures (plaster, oak floor,
 frame wood, gilding) are generated in code, so the only image files are the artworks themselves.

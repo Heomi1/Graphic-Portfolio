@@ -188,12 +188,24 @@ async function copyEmail(email) {
     document.execCommand('copy');
     ta.remove();
   }
+  showToast(t('copied'));
+}
+
+function showToast(text) {
   const el = $('#toast');
-  el.textContent = t('copied');
+  el.textContent = text;
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
 }
+
+// F1: hide the menus, hints and arrows for a clean view of the gallery; F1 again brings them back
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'F1') return;
+  e.preventDefault(); // not the browser's help page
+  const clean = document.body.classList.toggle('clean');
+  if (clean) showToast(t('cleanOn'));
+});
 
 let hintTimer = null;
 let hintUntil = 0; // a hint for a newly reached place stays at least this long

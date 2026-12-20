@@ -103,6 +103,12 @@ body.walked:not(.focused) .hint { opacity: 0; }
   .turn:not([hidden]) { opacity: 0.55; pointer-events: auto; }
 }
 
+/* F1: a clean view, without menus, hints or arrows */
+body.clean .topbar, body.clean .bottombar, body.clean .hint, body.clean .turn {
+  opacity: 0 !important; pointer-events: none !important; transition: opacity 0.4s;
+}
+body.clean .topbar *, body.clean .bottombar * { pointer-events: none !important; }
+
 /* dark veil for long jumps between rooms */
 .fade { position: fixed; inset: 0; z-index: 1; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.5s ease; }
 .fade.show { opacity: 1; }

@@ -105,6 +105,7 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   scroll or Esc turns back. From the doorway view the turn steps in and looks back about 125° at the
   corner, so the works beside the entrance show; at a wall it looks along the room. Phones get
   tappable edge arrows. Not while zoomed in or walking.
+- F1 toggles a clean view (`body.clean`): header, bottom bar, hints and turn arrows hidden.
 - The scene's reflection environment turns with the camera, so the polished floor never mirrors its
   bright panel as a white glare, whichever way a room faces.
 - `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,
