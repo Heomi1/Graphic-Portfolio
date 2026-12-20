@@ -7,6 +7,14 @@ Plan for raising the visual quality of the 3D gallery. Agreed direction (Decembe
   (Higgsfield) for props where no CC0 model fits.
 - **Budget:** quality first. A heavier first load (20 MB+) with a loading screen is acceptable.
 - **Priorities:** 1. lighting and rendering, 2. room architecture. Props and animation come after.
+- **Colour:** the paintings' true colour comes first. Tone mapping, grading and light colour must
+  not shift it.
+- **Ceiling:** plain for now (no skylight); a laylight can come in a later version.
+- **Room sizes:** unchanged for now. Later, rooms get different sizes tied to their number of works,
+  and the author can set a room's size in `room.txt`.
+- **Baking:** set up early, so the room shell is built for baking from the start.
+- **This session:** build and create the visuals (room shell, materials, baked lighting, preview
+  renders). Integrating them into the site comes after.
 
 ## Where it stands (v2)
 
@@ -24,10 +32,12 @@ Plan for raising the visual quality of the 3D gallery. Agreed direction (Decembe
 Rooms are built from the content (their number and order change when works are added), so a single
 pre-baked scene would go stale. The plan instead:
 
-- **Baked:** the room shell (walls, ceiling, floor, cornice, doorways). All rooms are the same size,
-  so one **room module** is baked once per doorway arrangement (door in the north, east or west wall:
-  3 variants, plus the last room and the foyer). The bake holds soft daylight from the ceiling,
-  bounce light and ambient occlusion in a lightmap.
+- **Baked:** the room shell (walls, ceiling, floor, cornice, doorways). Today all rooms are the same
+  size, so one **room module** is baked once per doorway arrangement (door in the north, east or west
+  wall: 3 variants, plus the last room and the foyer). The bake holds soft ceiling light, bounce
+  light and ambient occlusion in a lightmap. The bake script takes the room size and door positions
+  as parameters, so when rooms get their own sizes later, each distinct shell is baked at build time
+  and cached by its parameters; nothing is redesigned.
 - **Real-time:** the spotlights on the works (they depend on where each work hangs), shadows of the
   frames, reflections on glass and gilding, and post-processing.
 
@@ -57,11 +67,12 @@ Each step is small, visible, and kept only if the before/after shots are better.
 
 1. **Post-processing chain** (`EffectComposer`): `RenderPass` → `GTAOPass` (ambient occlusion in
    corners, under frames, along skirting) → subtle `UnrealBloomPass` on the lamp lenses only →
-   `OutputPass` → `SMAAPass`. Tone mapping switched from ACES to AgX or Neutral to keep the
-   paintings' colours true (ACES shifts reds and saturated greens).
+   `OutputPass` → `SMAAPass`. Tone mapping switched from ACES to Neutral (or AgX) to keep the
+   paintings' colours true (ACES shifts reds and saturated greens). The paintings themselves are
+   checked against their source images: same hue, no clipped highlights.
 2. **Light the room like a museum:** replace the hemisphere fill with what a real room has:
-   - a **laylight** (frosted glass ceiling panel, the classic museum skylight): an emissive panel
-     plus a `RectAreaLight` per room for soft top light;
+   - soft, even ceiling light from a plain ceiling (baked; a frosted-glass laylight is left for a
+     later version);
    - spotlights with real falloff (physical units, `decay = 2`, intensities in candela), a warmer
      3000 K colour, and a cookie/IES-like beam texture so the wall shows a crisp edge and soft halo;
    - remove the painted additive pools where real spotlights are active, keep them only for far
@@ -73,8 +84,8 @@ Each step is small, visible, and kept only if the before/after shots are better.
 5. **Baked room lightmap** (the hybrid above): bake the room module in Blender (Cycles, about 1,024
    samples, denoised), export the second UV set and `lightMap`; load the matching variant per room.
    This is the step that makes it look like a photograph.
-6. **Colour grading and lens:** a gentle LUT (warm highlights, neutral shadows), a very slight
-   vignette, and optional depth of field while zoomed into a painting.
+6. **Colour grading and lens:** grading on the room only, never on the paintings (they are
+   rendered in a separate pass or masked out); a very slight vignette, and optional depth of field while zoomed into a painting.
 7. **Shadows:** soft contact shadows from frames (PCSS or VSM on `high`), cast by the real
    spotlights, replacing the drawn shadow decal near the camera.
 
@@ -86,15 +97,16 @@ Each step is small, visible, and kept only if the before/after shots are better.
 2. **Mouldings:** a cornice at the ceiling, a taller profiled skirting (about 18 cm), a picture rail
    at about 3.6 m, and proper architraves round the doorways. Built by sweeping a 2D profile along each
    wall (`ExtrudeGeometry` or a `.glb` profile), so they follow any room size.
-3. **Ceiling:** a coffered or vaulted ceiling around the laylight, with recessed track lights instead
-   of the current bare rails.
+3. **Ceiling:** plain and flat for now, with a shadow gap where it meets the cornice and the track
+   lights recessed into a slot instead of hanging as bare rails. A laylight or coffers can come later.
 4. **Doorways:** deeper reveals (the wall thickness shows), a stone threshold, and a slightly wider
    opening with a room number or title lettered above it (room title from `room.txt`).
 5. **Small real-world details** (they sell realism): floor vents, a thermostat, a fire alarm, a small
    exit sign, a wall-mounted security camera, light switches near the doorways. Low-poly, CC0 or
    AI-generated, placed by rule (near doors and corners).
-6. **Room proportions:** reconsider the room size: a ceiling about 4 m, rooms sized more tightly to
-   their works, or a centre feature (bench, plinth) so the middle is not empty.
+6. **Room sizes (later version):** each room sized to its number of works, with a `size:` field in
+   `room.txt` the author can set (for example `size: small | medium | large` or metres). Kept as they
+   are for now; the bake already takes the size as a parameter.
 7. **Foyer:** a proper entrance hall: a stone floor, a reception desk, the artist's name in raised
    letters, and daylight through tall windows.
 
@@ -124,15 +136,27 @@ cleaned up and compressed, placed by rule from the room plan.
 
 ## Suggested order of work
 
+Baking is set up early: the room shell, its mouldings and materials are modelled for baking from the
+start, so nothing has to be rebuilt or re-baked when they are added later.
+
+**Stage A: create the visuals (this session).** Built in Blender from a script, judged on preview
+renders, not yet in the site.
+
 | Step | What | Visible gain | Effort |
 |---|---|---|---|
-| 0.1–0.2 | Screenshot harness, quality tiers | none (foundation) | small |
-| 1.1 | Post-processing + AO + tone mapping | high | small |
-| 1.2 | Laylight + physical spotlights | high | medium |
-| 2.1 | CC0 plaster, parquet, stone | high | medium |
-| 2.2 | Cornice, skirting, architraves | medium–high | medium |
-| 1.3–1.4 | Environment map, floor reflections | medium | small–medium |
-| 1.5 | Baked lightmaps for the room module | very high | large |
-| 2.3–2.4 | Ceiling, doorways | medium | medium |
-| 3.x | Glass, canvas, frames | medium | medium |
-| 2.5–2.7, 4, 5 | Details, props, motion | medium | ongoing |
+| A1 | Room shell as a parametric Blender script (size, doors), plain ceiling | foundation | medium |
+| A2 | Mouldings: cornice, skirting, architraves, door reveals, thresholds (2.2, 2.4) | medium–high | medium |
+| A3 | Materials: CC0 plaster, parquet, stone (2.1) | high | medium |
+| A4 | Lighting: ceiling fill, 3000 K spotlights, colour-true view transform (1.2) | high | medium |
+| A5 | Bake: lightmap + AO per room variant, preview renders from the site's cameras (1.5) | very high | large |
+
+**Stage B: integrate into the site (next session).**
+
+| Step | What | Visible gain | Effort |
+|---|---|---|---|
+| B1 | Screenshot harness, quality tiers, asset pipeline, loading screen (0.x) | none (foundation) | small |
+| B2 | Load the baked shells; real-time spotlights on the works | very high | medium |
+| B3 | Post-processing + AO + Neutral tone mapping (1.1) | high | small |
+| B4 | Environment map, floor reflections (1.3–1.4) | medium | small–medium |
+| B5 | Glass, canvas, frames (3.x) | medium | medium |
+| later | Details, props, motion, room sizes, laylight (2.5–2.7, 4, 5) | medium | ongoing |
