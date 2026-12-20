@@ -179,3 +179,20 @@ renders, not yet in the site.
   denoised; about 5 minutes a view at 1280 × 800 on 4 CPU cores).
 - Placeholders, left for later steps: the rooms beyond the doorways are plain boxes, labels are
   blank cards, frames use simple materials (A3), and lighting is rendered, not yet baked (A5).
+
+### A2: mouldings and doorways (done, December 2026)
+
+- Mouldings are 2D profiles swept along the room's outline with mitred corners (`sweep` in
+  `scripts/blender/build_room.py`), so they follow any room size:
+  - skirting: 18 cm, profiled (flat face, rounded top, bead), dark as before; it stops at the
+    architraves;
+  - cornice: 27 cm deep, 22 cm out, a large cove between beads, off-white like the ceiling;
+  - picture rail at 3.5 m, small and off-white;
+  - architraves: 14 cm, stepped with a bead, round each doorway on both sides.
+- Doorways: a wall with a doorway is now two walls thick (rooms stand back to back, as on the
+  site), so the reveal is 60 cm deep, with a stone sill through its full depth.
+- The rooms beyond the doorways now get the same shell (parquet, mouldings), empty and softly lit.
+- The ceiling track is a rectangle 1.7 m in from the walls (the site's tracks cross and overrun).
+- Two close-up views check the joints: `detail-door` and `detail-corner`.
+- Renders: `docs/renders/a2/`, with A1 → A2 comparisons. With the furnished rooms beyond the doors, a
+  view takes about 10–12 minutes at 1280 × 800 (96 samples, 4 CPU cores).

@@ -220,61 +220,163 @@ def place_on_wall(ob, center_b, normal_b):
 
 
 # ---------- the room ----------
-def build_walls(S, doors, mats):
-    """four walls, thickness outward, with a doorway (DOOR_W x DOOR_H) in the middle of each wall in `doors`.
+OPPOSITE = {0: 2, 1: 3, 2: 0, 3: 1}
+# inward normal of each wall's inner face (Blender axes: north = +y)
+INWARD = {0: Vector((1, 0, 0)), 1: Vector((0, -1, 0)), 2: Vector((-1, 0, 0)), 3: Vector((0, 1, 0))}
+
+
+def arc(cx, cz, r, a0, a1, n=6):
+    """points on a circular arc, angles in degrees (0 = +offset, 90 = +height)"""
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)),
+             cz + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+
+# moulding profiles: (offset out from the wall, height), from the wall at the bottom round to the wall at the top
+SKIRTING = ([(0, 0), (0.02, 0)] + arc(0.008, 0.13, 0.012, 0, 90, 5)[0:]
+            + [(0.006, 0.146)] + arc(0.006, 0.163, 0.007, -90, 90, 6) + [(0.004, 0.176), (0.004, 0.182), (0, 0.182)])
+CORNICE = ([(0, -0.27), (0.012, -0.27)] + arc(0.012, -0.258, 0.008, -90, 90, 6)
+           + [(0.02, -0.24), (0.024, -0.236), (0.024, -0.215)] + arc(0.17, -0.215, 0.146, 180, 90, 10)
+           + [(0.182, -0.069), (0.182, -0.052)] + arc(0.182, -0.044, 0.008, -90, 90, 5)
+           + [(0.205, -0.036), (0.205, -0.018), (0.22, -0.014), (0.22, 0), (0, 0)])
+PICTURE_RAIL = ([(0, 0), (0.01, 0)] + arc(0.01, 0.012, 0.012, -90, 0, 4) + [(0.022, 0.026)]
+                + arc(0.014, 0.026, 0.008, 0, 90, 4) + [(0.006, 0.038), (0, 0.04)])
+# architrave: (distance out from the opening's edge, depth off the wall)
+ARCHITRAVE = ([(0, 0)] + arc(0.012, 0.022, 0.012, 180, 90, 5)
+              + [(0.024, 0.034), (0.028, 0.03), (0.09, 0.026)] + arc(0.1, 0.026, 0.01, 180, 0, 6)
+              + [(0.122, 0.022), (0.13, 0.016), (0.14, 0.012), (0.14, 0)])
+ARCH_W = 0.14
+PICTURE_RAIL_Z = 3.5
+
+
+def sweep(name, path, profile, to3d, closed, mat):
+    """sweep a 2D profile [(offset, height)] along a 2D polyline, offsetting to the path's left with mitred corners.
+    to3d(a, b, height) maps a point of the path plane plus the profile's height to Blender space."""
+    n = len(path)
+    P = [Vector((p[0], p[1])) for p in path]
+    segs = n if closed else n - 1
+    nl = []
+    for i in range(segs):
+        d = (P[(i + 1) % n] - P[i]).normalized()
+        nl.append(Vector((-d.y, d.x)))
+    bm = bmesh.new()
+    rings = []
+    for i in range(n):
+        if closed or 0 < i < n - 1:
+            a, b = nl[(i - 1) % segs], nl[i % segs]
+            m = (a + b).normalized()
+            k = 1 / max(m.dot(a), 0.2)
+        else:
+            m, k = (nl[0], 1) if i == 0 else (nl[-1], 1)
+        rings.append([bm.verts.new(to3d(*(P[i] + m * k * o), hgt)) for o, hgt in profile])
+    for i in range(segs):
+        r0, r1 = rings[i], rings[(i + 1) % n]
+        for j in range(len(profile) - 1):
+            bm.faces.new((r0[j], r0[j + 1], r1[j + 1], r1[j]))
+    if not closed:
+        bm.faces.new(rings[0])
+        bm.faces.new(list(reversed(rings[-1])))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = add_obj(name, bm, mat)
+    for f in ob.data.polygons:
+        f.use_smooth = True
+    ob.data.set_sharp_from_angle(angle=math.radians(35))
+    return ob
+
+
+def loop_runs(h, doors, gap_half):
+    """the room's inner outline, anticlockwise from the south-west corner, cut where doorways are.
+    Returns (closed, [polylines])."""
+    C = [Vector((-h, -h)), Vector((h, -h)), Vector((h, h)), Vector((-h, h))]
+    segs = [(C[i], C[(i + 1) % 4], (3, 2, 1, 0)[i]) for i in range(4)]
+    with_door = [i for i, sg in enumerate(segs) if sg[2] in doors]
+    if not with_door:
+        return True, [C]
+    runs, cur = [], None
+    first = with_door[0]
+    for k in range(5):
+        p0, p1, w = segs[(first + k) % 4]
+        mid, d = (p0 + p1) / 2, (p1 - p0).normalized()
+        if k == 0:
+            cur = [mid + d * gap_half, p1]
+        elif k == 4:
+            cur.append(mid - d * gap_half)
+            runs.append(cur)
+        elif w in doors:
+            cur.append(mid - d * gap_half)
+            runs.append(cur)
+            cur = [mid + d * gap_half, p1]
+        else:
+            cur.append(p1)
+    return False, runs
+
+
+def wall_boxes(tag, ox, oy, h, doors, skip, mats):
+    """four walls, thickness outward, with a doorway in the middle of each wall in `doors`.
+    A wall with a doorway is two walls thick (rooms stand back to back), so its reveal is deep.
     Wall ids as on the site: 0 west, 1 north, 2 east, 3 south."""
-    h = S / 2
     H = ROOM_H + 0.05
-    T = WALL_T
-    def segs(wall):
-        # runs along the wall's length (-h-T .. h+T), split by a door
+    for wall in range(4):
+        if wall in skip:
+            continue
+        T = 2 * WALL_T if wall in doors else WALL_T
         if wall in doors:
             d = DOOR_W / 2
-            return [(-h - T, -d, 0, H), (d, h + T, 0, H), (-d, d, DOOR_H, H)]
-        return [(-h - T, h + T, 0, H)]
-    for wall in range(4):
-        for k, (a, b, z0, z1) in enumerate(segs(wall)):
-            n = f'wall{wall}.{k}'
-            if wall == 1:   box(n, a, b, h, h + T, z0, z1, mats['wall'])
-            elif wall == 3: box(n, a, b, -h - T, -h, z0, z1, mats['wall'])
-            elif wall == 0: box(n, -h - T, -h, a, b, z0, z1, mats['wall'])
-            else:           box(n, h, h + T, a, b, z0, z1, mats['wall'])
-    # skirting (13 cm, dark) and door casings, as on the site
-    sk_h, sk_d = 0.13, 0.018
-    for wall in range(4):
-        runs = [(-h, -DOOR_W / 2), (DOOR_W / 2, h)] if wall in doors else [(-h, h)]
-        for k, (a, b) in enumerate(runs):
-            n = f'skirting{wall}.{k}'
-            if wall == 1:   box(n, a, b, h - sk_d, h, 0, sk_h, mats['dark'], 0.002)
-            elif wall == 3: box(n, a, b, -h, -h + sk_d, 0, sk_h, mats['dark'], 0.002)
-            elif wall == 0: box(n, -h, -h + sk_d, a, b, 0, sk_h, mats['dark'], 0.002)
-            else:           box(n, h - sk_d, h, a, b, 0, sk_h, mats['dark'], 0.002)
-    for wall in doors:
-        d, c, cd = DOOR_W / 2, 0.07, 0.03
-        # casing pieces in wall-local terms (u along the wall, inward offset), then mapped per wall
-        pieces = [(-d - c, -d, 0, DOOR_H + c), (d, d + c, 0, DOOR_H + c), (-d - c, d + c, DOOR_H, DOOR_H + c)]
-        for k, (a, b, z0, z1) in enumerate(pieces):
-            n = f'casing{wall}.{k}'
-            if wall == 1:   box(n, a, b, h - cd, h, z0, z1, mats['dark'], 0.003)
-            elif wall == 3: box(n, a, b, -h, -h + cd, z0, z1, mats['dark'], 0.003)
-            elif wall == 0: box(n, -h, -h + cd, a, b, z0, z1, mats['dark'], 0.003)
-            else:           box(n, h - cd, h, a, b, z0, z1, mats['dark'], 0.003)
-        # the reveal (inside of the opening) gets a stone threshold on the floor
-        if wall in (1, 3):
-            y0, y1 = (h, h + T) if wall == 1 else (-h - T, -h)
-            box(f'threshold{wall}', -d, d, y0, y1, -0.01, 0.006, mats['stone'], 0.002)
+            runs = [(-h - WALL_T, -d, 0, H), (d, h + WALL_T, 0, H), (-d, d, DOOR_H, H)]
         else:
-            x0, x1 = (h, h + T) if wall == 2 else (-h - T, -h)
-            box(f'threshold{wall}', x0, x1, -d, d, -0.01, 0.006, mats['stone'], 0.002)
+            runs = [(-h - WALL_T, h + WALL_T, 0, H)]
+        for k, (a, b, z0, z1) in enumerate(runs):
+            n = f'{tag}wall{wall}.{k}'
+            if wall == 1:   box(n, ox + a, ox + b, oy + h, oy + h + T, z0, z1, mats['wall'])
+            elif wall == 3: box(n, ox + a, ox + b, oy - h - T, oy - h, z0, z1, mats['wall'])
+            elif wall == 0: box(n, ox - h - T, ox - h, oy + a, oy + b, z0, z1, mats['wall'])
+            else:           box(n, ox + h, ox + h + T, oy + a, oy + b, z0, z1, mats['wall'])
 
 
-def build_floor(S, mat, seed=7):
+def mouldings(tag, ox, oy, h, doors, mats):
+    """skirting (18 cm, profiled), cornice, picture rail, and architraves round the doorways"""
+    plan = lambda base: (lambda a, b, hgt: Vector((ox + a, oy + b, base + hgt)))
+    closed, runs = loop_runs(h, doors, DOOR_W / 2 + ARCH_W)
+    for k, run in enumerate(runs):
+        sweep(f'{tag}skirting{k}', run, SKIRTING, plan(0.0), closed, mats['dark'])
+    C = [(-h, -h), (h, -h), (h, h), (-h, h)]
+    sweep(f'{tag}cornice', C, CORNICE, plan(ROOM_H), True, mats['cornice'])
+    sweep(f'{tag}picture_rail', C, PICTURE_RAIL, plan(PICTURE_RAIL_Z), True, mats['cornice'])
+    up = Vector((0, 0, 1))
+    for wall in doors:
+        n = INWARD[wall]
+        t = (-n).cross(up)  # to the right, for someone facing the wall from inside
+        base = Vector((ox, oy, 0)) - n * h
+        a = DOOR_W / 2
+        to3d = lambda u, z, dd, base=base, t=t, n=n: base + t * u + up * z + n * dd
+        sweep(f'{tag}architrave{wall}', [(-a, 0), (-a, DOOR_H), (a, DOOR_H), (a, 0)], ARCHITRAVE, to3d, False, mats['dark'])
+
+
+def thresholds(h, doors, mats):
+    """a stone sill through each doorway's full (two-wall) depth"""
+    T, d = 2 * WALL_T, DOOR_W / 2
+    for wall in doors:
+        if wall == 1:   box(f'threshold{wall}', -d, d, h, h + T, -0.01, 0.006, mats['stone'], 0.002)
+        elif wall == 3: box(f'threshold{wall}', -d, d, -h - T, -h, -0.01, 0.006, mats['stone'], 0.002)
+        elif wall == 2: box(f'threshold{wall}', h, h + T, -d, d, -0.01, 0.006, mats['stone'], 0.002)
+        else:           box(f'threshold{wall}', -h - T, -h, -d, d, -0.01, 0.006, mats['stone'], 0.002)
+
+
+def room_shell(tag, ox, oy, S, doors, mats, skip=()):
+    h = S / 2
+    wall_boxes(tag, ox, oy, h, doors, skip, mats)
+    build_floor(S, mats['floor'], ox, oy, tag)
+    box(f'{tag}ceiling', ox - h - WALL_T, ox + h + WALL_T, oy - h - WALL_T, oy + h + WALL_T, ROOM_H, ROOM_H + 0.1, mats['ceiling'])
+    mouldings(tag, ox, oy, h, doors, mats)
+
+
+def build_floor(S, mat, ox=0.0, oy=0.0, tag='', seed=7):
     """herringbone parquet as real planks (0.09 x 0.45 m), chevrons running across the room (45°)"""
-    rnd = random.Random(seed)
+    rnd = random.Random(seed + len(tag))
     W, n = PLANK_W, PLANK_N
     Lp = n * W
     gap = 0.0012
-    reach = S / 2 + WALL_T  # run under the walls into the doorways
+    reach = S / 2 + 0.02  # just under the skirting; the doorways get stone sills
     bm = bmesh.new()
     uvl = bm.loops.layers.uv.new('UVMap')
     pl = bm.faces.layers.float.new('plank')
@@ -285,65 +387,48 @@ def build_floor(S, mat, seed=7):
     R = int(reach * 2 / W) + 2 * n
     for j in range(-R // n - 2, R // n + 3):
         for k in range(-R, R):
-            ox, oy = j * n, -j * n
-            for (x0, y0, w, hh, along_x) in ((k + ox, k + oy, n, 1, True), (k + n + ox, k + 1 - n + oy, 1, n, False)):
+            jx, jy = j * n, -j * n
+            for (x0, y0, w, hh, along_x) in ((k + jx, k + jy, n, 1, True), (k + n + jx, k + 1 - n + jy, 1, n, False)):
                 corners = [rot((x0 + dx) * W, (y0 + dy) * W) for dx, dy in ((0, 0), (w, 0), (w, hh), (0, hh))]
-                if any(abs(px) > reach + 0.05 or abs(py) > reach + 0.05 for px, py in corners):
-                    if all(abs(px) > reach or abs(py) > reach for px, py in corners):
-                        continue
+                if all(abs(px) > reach or abs(py) > reach for px, py in corners):
+                    continue
                 cx = sum(p[0] for p in corners) / 4; cy = sum(p[1] for p in corners) / 4
                 if abs(cx) > reach + Lp or abs(cy) > reach + Lp:
                     continue
-                # shrink by the joint gap
                 shr = []
                 for px, py in corners:
                     vx, vy = px - cx, py - cy
                     ln = math.hypot(vx, vy)
-                    shr.append((px - vx / ln * gap, py - vy / ln * gap))
-                vb = [bm.verts.new((px, py, 0.0)) for px, py in shr]
-                f = bm.faces.new(vb)
-                r = rnd.random()
-                f[pl] = r
+                    shr.append((ox + px - vx / ln * gap, oy + py - vy / ln * gap))
+                f = bm.faces.new([bm.verts.new((px, py, 0.0)) for px, py in shr])
+                f[pl] = rnd.random()
                 # UV: u along the plank, v across, in metres (+ random offset via the 'plank' attribute)
                 for li, loop in enumerate(f.loops):
                     dx, dy = ((0, 0), (w, 0), (w, hh), (0, hh))[li]
-                    u, v = (dx * W, dy * W) if along_x else (dy * W, dx * W)
-                    loop[uvl].uv = (u, v)
-    ob = add_obj('floor', bm, mat)
+                    loop[uvl].uv = (dx * W, dy * W) if along_x else (dy * W, dx * W)
+    ob = add_obj(f'{tag}floor', bm, mat)
     sol = ob.modifiers.new('thick', 'SOLIDIFY'); sol.thickness = 0.008; sol.offset = -1
     bev = ob.modifiers.new('bevel', 'BEVEL'); bev.width = 0.0012; bev.segments = 1; bev.limit_method = 'ANGLE'
-    # clip to the room plus door reveals with a boolean
-    clip = box('floor_clip', -reach, reach, -reach, reach, -1, 1, None)
+    clip = box(f'{tag}floor_clip', ox - reach, ox + reach, oy - reach, oy + reach, -1, 1, None)
     boo = ob.modifiers.new('clip', 'BOOLEAN'); boo.operation = 'INTERSECT'; boo.object = clip; boo.solver = 'EXACT'
     clip.hide_render = True; clip.hide_viewport = True
     # a dark subfloor shows in the joints
-    box('subfloor', -reach - 1, reach + 1, -reach - 1, reach + 1, -0.02, -0.006, mat_simple('Subfloor', hex_lin('#1a120c'), 0.9))
+    box(f'{tag}subfloor', ox - reach, ox + reach, oy - reach, oy + reach, -0.02, -0.006, mat_simple('Subfloor', hex_lin('#1a120c'), 0.9))
     return ob
 
 
-def build_ceiling(S, mats):
-    h = S / 2 + WALL_T
-    box('ceiling', -h, h, -h, h, ROOM_H, ROOM_H + 0.1, mats['ceiling'])
-
-
 def build_neighbours(S, doors, mats, energy):
-    """plain lit rooms behind each doorway, so the openings don't look into black"""
+    """the rooms behind each doorway: the same shell and mouldings, empty, softly lit"""
     P = S + 2 * WALL_T
-    h = S / 2
     for wall in doors:
         dx, dy = {0: (-P, 0), 1: (0, P), 2: (P, 0), 3: (0, -P)}[wall]
-        box(f'nfloor{wall}', dx - h, dx + h, dy - h, dy + h, -0.02, 0.0, mats['floor'])
-        box(f'nceil{wall}', dx - h, dx + h, dy - h, dy + h, ROOM_H, ROOM_H + 0.1, mats['ceiling'])
-        for (x0, x1, y0, y1) in ((dx - h - WALL_T, dx - h, dy - h, dy + h), (dx + h, dx + h + WALL_T, dy - h, dy + h),
-                                 (dx - h, dx + h, dy - h - WALL_T, dy - h), (dx - h, dx + h, dy + h, dy + h + WALL_T)):
-            # skip the neighbour's wall that faces this room: ours stands there, with the doorway
-            if abs((x0 + x1) / 2) < h + 2 * WALL_T and abs((y0 + y1) / 2) < h + 2 * WALL_T:
-                continue
-            box(f'nwall{wall}', x0, x1, y0, y1, 0, ROOM_H, mats['wall'])
-        fill = bpy.data.lights.new(f'nfill{wall}', 'AREA'); fill.shape = 'SQUARE'; fill.size = S * 0.8
+        facing = OPPOSITE[wall]
+        # the wall facing us is ours (two walls thick, with the doorway): skip its box, keep its mouldings
+        room_shell(f'n{wall}_', dx, dy, S, [facing], mats, skip=[facing])
+        fill = bpy.data.lights.new(f'nfill{wall}', 'AREA'); fill.shape = 'SQUARE'; fill.size = S * 0.75
         fill.energy = energy; fill.use_temperature = True; fill.temperature = 3800
-        lo = bpy.data.objects.new(f'nfill{wall}', fill); lo.location = (dx, dy, ROOM_H - 0.05)
-        lo.visible_camera = False
+        lo = bpy.data.objects.new(f'nfill{wall}', fill); lo.location = (dx, dy, ROOM_H - 0.08)
+        lo.visible_camera = False; lo.visible_glossy = False
         bpy.context.scene.collection.objects.link(lo)
 
 
@@ -398,22 +483,16 @@ def build_work(i, wk, media_dir, mats):
 
 
 def track_and_spots(S, works, mats, spot_k=3500, spot_power=60):
-    """a track 1.7 m out from each wall that has works, with one can per work aimed at it"""
+    """track 1.7 m out from the walls, with one can per work aimed at it"""
     h = S / 2
-    walls_with_works = {}
-    for wk in works:
-        nb = to_b(wk['normal'])
-        walls_with_works.setdefault((round(nb.x), round(nb.y)), []).append(wk)
-    for (nx, ny) in walls_with_works:
-        # the track runs parallel to the wall, TRACK_OFF in from it
-        L = S - 2 * CORNER + 0.6
-        z0, z1 = ROOM_H - 0.045, ROOM_H
-        if nx == 0:
-            y = -ny * (h - TRACK_OFF)
-            box(f'track{nx}{ny}', -L / 2, L / 2, y - 0.0175, y + 0.0175, z0, z1, mats['track'], 0.002)
-        else:
-            x = -nx * (h - TRACK_OFF)
-            box(f'track{nx}{ny}', x - 0.0175, x + 0.0175, -L / 2, L / 2, z0, z1, mats['track'], 0.002)
+    # a rectangle of track, TRACK_OFF in from every wall
+    r = h - TRACK_OFF
+    z0, z1 = ROOM_H - 0.045, ROOM_H
+    tw = 0.0175
+    box('track_s', -r - tw, r + tw, -r - tw, -r + tw, z0, z1, mats['track'], 0.002)
+    box('track_n', -r - tw, r + tw, r - tw, r + tw, z0, z1, mats['track'], 0.002)
+    box('track_w', -r - tw, -r + tw, -r + tw, r - tw, z0, z1, mats['track'], 0.002)
+    box('track_e', r - tw, r + tw, -r + tw, r - tw, z0, z1, mats['track'], 0.002)
     for i, wk in enumerate(works):
         c, nb = to_b(wk['center']), to_b(wk['normal'])
         p = c + nb * TRACK_OFF
@@ -500,6 +579,7 @@ def main():
     mats = {
         'wall': mat_plaster(ROOM_WALL),
         'ceiling': mat_simple('Ceiling', hex_lin('#f1ece4'), 0.95),
+        'cornice': mat_simple('Cornice', hex_lin('#eee8de'), 0.85),
         'dark': mat_simple('Skirting', hex_lin('#2b2521'), 0.45),
         'stone': mat_simple('Stone', hex_lin('#bdb6aa'), 0.35),
         'floor': mat_wood('Parquet', ['#5e4433', '#6d4f3a', '#7a5a41', '#6a4c38', '#563d2d'], rough=0.38, coat=0.4),
@@ -517,9 +597,8 @@ def main():
         'can': mat_simple('Can', hex_lin('#e9e6e0'), 0.35, metal=0.2),
         'lens': mat_emit('Lens', (1, 0.93, 0.82, 1), 40),
     }
-    build_walls(S, doors, mats)
-    build_floor(S, mats['floor'])
-    build_ceiling(S, mats)
+    room_shell('', 0.0, 0.0, S, doors, mats)
+    thresholds(S / 2, doors, mats)
     build_neighbours(S, doors, mats, a.fill)
     for i, wk in enumerate(lay['works']):
         build_work(i, wk, a.media, mats)
@@ -556,6 +635,17 @@ def main():
     vs.white_balance_tint = a.tint
 
     cams = {k: camera(f'cam_{k}', v, lay.get('aspect', 1.6)) for k, v in lay['cams'].items()}
+    # close-ups for checking the mouldings (three.js axes, like the layout's cameras)
+    h = S / 2
+    exit_door = {0: (-h, 0), 1: (0, -h), 2: (h, 0), 3: (0, h)}[lay['exitWall']]  # (x, z) in three.js axes
+    ex, ez = exit_door
+    detail = {
+        'detail-door': {'pos': [ex * 0.62 - (1.7 if ez else 0), 1.45, ez * 0.62 + (1.7 if ex else 0)],
+                        'look': [ex, 1.5, ez], 'vfov': 50},
+        'detail-corner': {'pos': [-h + 2.6, 2.3, -h + 2.6], 'look': [-h, 4.15, -h], 'vfov': 40},
+    }
+    for k, v in detail.items():
+        cams[k] = camera(f'cam_{k}', v, lay.get('aspect', 1.6))
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend))
     os.makedirs(a.out, exist_ok=True)
