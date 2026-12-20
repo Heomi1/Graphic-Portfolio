@@ -550,9 +550,14 @@ export class Gallery {
       ex.lightPos = can.position.clone();
     }
 
-    // floor points: one in front of every work
-    for (const w of this.works) {
-      const p = w.wall.toWorld(w.px, 0, MARKER_OFF);
+    // floor points: one in front of every work, and one inside each doorway between rooms
+    const spots = this.works.map((w) => ({ p: w.wall.toWorld(w.px, 0, MARKER_OFF), work: w, space: w.space }));
+    for (const sp of this.spaces) {
+      const next = this.spaces[sp.index + 1], prev = this.spaces[sp.index - 1];
+      if (next) spots.push({ p: this.doorPoint(sp, sp.exitWall, 1.5), space: sp, door: () => next.stopIndex });
+      if (prev) spots.push({ p: this.doorPoint(sp, 3, 1.5), space: sp, door: () => prev.stopIndex });
+    }
+    for (const { p, work, space, door } of spots) {
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(0.62, 0.62),
         new THREE.MeshBasicMaterial({ map: this.markerTex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 }),
@@ -560,7 +565,7 @@ export class Gallery {
       m.rotation.x = -Math.PI / 2;
       m.position.set(p.x, 0.012, p.z);
       m.renderOrder = 2;
-      m.userData.work = w;
+      Object.assign(m.userData, { work, space, door });
       m.visible = false;
       this.scene.add(m);
       this.markers.push(m);
@@ -770,8 +775,8 @@ export class Gallery {
       if (this.turn) {
         // turned: a few steps in, looking back past the side wall to the works beside the entrance
         const s = this.turn;
-        const pos = stop.space.toWorld(-s * 0.1 * S, 1.62 + py, 0.12 * S);
-        const look = stop.space.toWorld(s * S / 2, 1.35, S / 2);
+        const pos = stop.space.toWorld(-s * 0.1 * S, 1.62 + py, 0.04 * S);
+        const look = stop.space.toWorld(s * S / 2, 1.1, S / 2);
         const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
         pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
         return { pos, look, fov: this.overviewFov() };
@@ -1065,6 +1070,7 @@ export class Gallery {
     if (this.pickEmail(clientX, clientY)) { this.cb.onCopyEmail?.(this.data.about.email); return; }
     if (this.mode === 'overview') {
       const m = this.pickMarker(clientX, clientY);
+      if (m?.userData.door) { this.go(m.userData.door()); return; } // through the doorway to the next room's view
       const work = m ? m.userData.work : this.pick(clientX, clientY);
       if (work) this.go(work.stopIndex);
       return;
@@ -1197,11 +1203,11 @@ export class Gallery {
     const time = performance.now() / 1000;
     const here = this.stop?.space;
     for (const m of this.markers) {
-      m.visible = this.markerFade > 0.001 && m.userData.work.space === here;
+      m.visible = this.markerFade > 0.001 && m.userData.space === here;
       const hover = m === this.hoverMarker;
       const s = (hover ? 1.18 : 1) * (1 + Math.sin(time * 2 + m.position.x) * 0.03);
       m.scale.setScalar(s);
-      m.material.opacity = this.markerFade * (hover ? 1 : 0.72);
+      m.material.opacity = this.markerFade * (hover ? 0.9 : 0.65);
     }
   }
 }

@@ -8,8 +8,8 @@ grid to go straight to it).
 The next scroll enters the first room. There are several rooms, laid out in a snake (down, across, up,
 across…), each with warm-beige walls under a ceiling with track lights, on herringbone parquet, joined
 by doorways in the middle of their walls. The entrance wall is the outside of the first room's door
-wall. From a room's doorway, points on the floor (one in front of every work) can be clicked to walk
-there, like Street View; clicking a painting does the same. Scroll / swipe / arrow keys walk from work
+wall. From a room's doorway, points on the floor (one in front of every work, and one inside each
+doorway to the next or previous room) can be clicked to walk there, like Street View; clicking a painting does the same. Scroll / swipe / arrow keys walk from work
 to work, turn round the corners, and go through the doorway into the next room. The walk is linear
 (foyer → room 1 → … → last room) and ends at a thank-you wall in the last room, where clicking the
 email address copies it. A click on a work walks up to it (the work and its label); a second click
