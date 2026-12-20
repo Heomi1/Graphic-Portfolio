@@ -96,7 +96,7 @@ export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
     edgeDir = dir;
     clearTimeout(edgeTimer);
     onEdge?.(dir);
-    if (dir) edgeTimer = setTimeout(() => { edgeDir = 0; onEdge?.(0); onActivity?.(); gallery.turnBy(dir); }, 400);
+    if (dir) edgeTimer = setTimeout(() => { edgeDir = 0; onEdge?.(0); onActivity?.(); gallery.turnBy(dir); }, 650);
   };
   el.addEventListener('pointerout', () => edge(0));
 
