@@ -237,26 +237,23 @@ $('#next').addEventListener('click', () => { hideHintSoon(); gallery?.next(); })
 $('#btn-room').addEventListener('click', () => { hideHintSoon(); gallery?.toMiddle(); });
 
 // ---------- opening scene ----------
-function introText(key, work) {
+function introText(key) {
   if (key === 'name') return data.about.name[lang];
-  if (key === 'title') return work.title[lang];
   if (key === 'cue') return t(touchFirst ? 'cueTouch' : 'cue');
-  if (key === 'gridHint') return t(touchFirst ? 'gridHintTouch' : 'gridHint');
   return t(key);
 }
 
 let resolveReady;
 const galleryReady = new Promise((r) => { resolveReady = r; });
 
-async function enterGallery(workId) {
+async function enterGallery() {
   if (!gallery) {
     $('#loader').classList.remove('done', 'quiet');
     await galleryReady;
     setTimeout(() => $('#loader').classList.add('done'), 350);
   }
-  // the next scroll leads to the entrance wall; a clicked work goes straight to its place in the room
-  const target = workId ? gallery.stops.findIndex((s) => s.type === 'work' && s.work.data.id === workId) : 0;
-  gallery.go(Math.max(target, 0), { jump: true, arrive: true });
+  // the gallery opens at the entrance wall
+  gallery.go(0, { jump: true, arrive: true });
   lastMode = null; // the hint for where we land starts now, not while the card was up
   setMode();
 }
@@ -281,7 +278,7 @@ async function boot() {
   if (!hash && allWorks.length) {
     $('#intro').hidden = false;
     $('#loader').classList.add('quiet');
-    intro = new Intro($('#intro'), { works: allWorks, getText: introText, onEnter: enterGallery });
+    intro = new Intro($('#intro'), { getText: introText, onEnter: enterGallery });
   }
 
   // Canvas text needs the web fonts (with Cyrillic) loaded before it is drawn.

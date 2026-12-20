@@ -150,6 +150,9 @@ Decisions made with the owner at the start of v3:
   the entrance hall: from the entrance it leads in, from room 1 back out.
 - The entrance view now takes in the doorway; a click on it (or Enter) goes in. On phones the entrance
   is three parts (name, photo, doorway), slid between like a wall.
+- The opening scene's grid of works is removed (owner's choice): just the glass card on a dark
+  background with a faint warm glow, and the first scroll / swipe / click / Enter opens the gallery
+  at the entrance. Scrolling back does nothing. `intro.js` is now only the card.
 - The bottom bar's ‹ › still step through all stops in a line (entrance, room middle, works, next room…).
 - `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
   `turnZone` are gone.

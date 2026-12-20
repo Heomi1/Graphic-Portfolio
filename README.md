@@ -1,9 +1,8 @@
 # Graphic-Portfolio
 
 An art-gallery styled portfolio. It opens on a frosted-glass card (the artist's name and "Creative
-portfolio") over a blurred grid of all the works; one scroll clears the card and brings the grid into
-focus, the next leads to the entrance wall with the artist's name and portrait (or click a work in the
-grid to go straight to it).
+portfolio") on a dark background; one scroll, swipe or click opens the gallery at the entrance wall
+with the artist's name and portrait.
 
 There are several rooms, laid out in a snake (down, across, up, across…), each with warm-beige walls
 under a ceiling with track lights, on herringbone parquet, joined by doorways in the middle of their
@@ -93,7 +92,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |
 | `src/gallery/text.js` | Museum labels and wall lettering |
 | `src/gallery/textures.js` | Procedural plaster, herringbone parquet, wood, light pools and floor-point textures |
-| `src/intro.js` | Opening scene: glass card, masonry grid of works, card → grid → gallery steps |
+| `src/intro.js` | Opening scene: glass card on a dark background; the first scroll / swipe / click opens the gallery |
 | `src/input.js` | Wheel/trackpad (one step per gesture), swipe, tap, keyboard |
 | `src/main.js`, `index.html`, `src/styles.css` | Page UI: header, About and Contacts pop-ups, language toggle, progress |
 | `src/audio.js` | Optional footsteps (recorded, from `public/sound/footsteps-wood.mp3`) and room tone (off by default) |

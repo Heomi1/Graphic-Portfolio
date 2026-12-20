@@ -34,10 +34,8 @@ export const STRINGS = {
     skip: 'Skip to the list of works',
     works: 'Works',
     mark: 'Creative portfolio',
-    cue: 'Scroll to begin',
-    cueTouch: 'Swipe to begin',
-    gridHint: 'Scroll to enter the gallery · click a work to go straight to it',
-    gridHintTouch: 'Swipe to enter · tap a work to open it',
+    cue: 'Scroll to enter',
+    cueTouch: 'Swipe to enter',
   },
   uk: {
     about: 'Про мене',
@@ -74,10 +72,8 @@ export const STRINGS = {
     skip: 'Перейти до списку робіт',
     works: 'Роботи',
     mark: 'Творче портфоліо',
-    cue: 'Гортайте, щоб почати',
-    cueTouch: 'Проведіть, щоб почати',
-    gridHint: 'Гортайте, щоб увійти до галереї · натисніть на роботу, щоб перейти до неї',
-    gridHintTouch: 'Проведіть, щоб увійти · торкніться роботи, щоб відкрити її',
+    cue: 'Гортайте, щоб увійти',
+    cueTouch: 'Проведіть, щоб увійти',
   },
 };
 
