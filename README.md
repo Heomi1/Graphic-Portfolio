@@ -11,7 +11,7 @@ goes in.
 
 Getting round is mostly by clicking. Entering a room puts the visitor in its middle, facing the far
 wall. From there the side arrows, ← / → or Q / E (a sideways swipe on phones) turn a quarter on the
-spot, so any of the four walls can be faced. Points on the floor (one in front of every work, one in
+spot (30° at a time on phones, which see only part of a wall), so any of the four walls can be faced. Points on the floor (one in front of every work, one in
 each doorway) and the paintings and doorways themselves can be clicked to walk there. At a wall,
 scroll / swipe / arrow keys slide from work to work, turning round the corners and on round the room (but
 not along a wall without works: the slide stops at its corner);

@@ -12,7 +12,7 @@ import { createLabel, createWallText, SERIF, SANS } from './text.js';
 // The entrance wall with the name and portrait is the outside of room 1's south wall, beside the door.
 // Every move is a walk.
 // Navigation (v3): in each room the visitor stands in the middle and faces one of its four walls, turning
-// 90° on the spot. Clicking a work (or its floor point) walks up to it; at a wall, scroll slides from work
+// 90° on the spot (30° on phones, which see only part of a wall). Clicking a work (or its floor point) walks up to it; at a wall, scroll slides from work
 // to work round the room, turning at the corners; Esc goes back to the middle. Rooms are changed by
 // clicking a doorway (or its floor point); entering a room puts the visitor in its middle, facing the far wall.
 const ROOM_H = 4.6;
@@ -35,6 +35,8 @@ const MARKER_OFF = 1.6;       // floor points sit this far out from their wall
 const FOV = 42;
 const OVERVIEW_HFOV = 84;     // horizontal field of view standing in the middle of a room
 const MAIN_WALL = 1;          // the far wall, opposite the entrance: faced on entering a room
+const TURN_STEP = 90;         // degrees per turn in the middle of a room…
+const TURN_STEP_NARROW = 30;  // …and on narrow (portrait) screens, which see too little of a wall to skip whole walls
 
 // Unity-style critically damped spring: smooth, interruptible motion.
 function smoothDamp(cur, target, state, key, smoothTime, dt) {
@@ -93,7 +95,9 @@ export class Gallery {
     this.doorways = [];    // invisible click targets filling the doorways
     this.texts = [];       // redrawn on language change
     this.index = 0;
-    this.facing = MAIN_WALL; // in the middle of a room: the wall faced (0 west, 1 north, 2 east, 3 south)
+    // in the middle of a room: the way the visitor faces, in degrees clockwise from the west wall
+    // (0 west, 90 north, 180 east, 270 south); whole walls on wide screens, 30° steps on narrow ones
+    this.heading = MAIN_WALL * 90;
     this.zoom = 0; // 0 standing back, 1 close (work + label), 2 closer (the painting fills the view)
     this.fadeToken = null;
     this.vel = {};
@@ -774,7 +778,10 @@ export class Gallery {
     const wasNarrow = this.stops.length ? this.narrow : null;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    if (wasNarrow !== this.narrow) this.buildStops();
+    if (wasNarrow !== this.narrow) {
+      this.buildStops();
+      if (!this.narrow) this.facing = this.facing; // wide again: square up to the nearest wall
+    }
     this.applyStop(false);
     this.needsRender = true;
   }
@@ -792,11 +799,11 @@ export class Gallery {
   // where the camera stands and looks for a stop, in world space
   viewFor(stop) {
     if (stop.type === 'overview') {
-      // in the middle of the room, facing one of its walls, with a gentle parallax from the mouse
+      // in the middle of the room, facing the way of `heading`, with a gentle parallax from the mouse
       const px = -this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
-      const wall = stop.space.walls[this.facing];
+      const a = THREE.MathUtils.degToRad(this.heading), r = this.S / 2;
       const pos = stop.space.toWorld(0, 1.62 + py, 0);
-      const look = wall.toWorld(wall.length / 2, 1.4, 0);
+      const look = stop.space.toWorld(-Math.cos(a) * r, 1.4, -Math.sin(a) * r);
       const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
       pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
       return { pos, look, fov: this.overviewFov() };
@@ -1016,13 +1023,18 @@ export class Gallery {
     return !this.fadeToken && !this.path.length && this.turnAvailable();
   }
 
+  // the wall faced (0 west, 1 north, 2 east, 3 south): the nearest one when turned part way on a phone
+  get facing() { return Math.round(this.heading / 90) % 4; }
+  set facing(wall) { this.heading = wall * 90; }
+
   turnBy(dir) {
     if (!this.canTurn()) return;
-    this.facing = (this.facing + dir + 4) % 4;
+    const step = this.narrow ? TURN_STEP_NARROW : TURN_STEP;
+    this.heading = (this.heading + dir * step + 360) % 360;
     this.applyStop(false);
     this.planSteps(this.stop);
     if (this.camPos.distanceTo(this.target.pos) < 0.3) this.stride = Infinity; // turning on the spot: no steps
-    this.cb.onTurn?.(this.facing);
+    this.cb.onTurn?.(this.heading);
   }
 
   setFocus(on, apply = true) { this.setZoom(on ? 1 : 0, apply); }

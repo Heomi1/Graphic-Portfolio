@@ -141,6 +141,10 @@ Decisions made with the owner at the start of v3:
   doorway view and the 125° `turn` are gone). Turns are 90° on the spot, only in the middle: the side
   arrows (clickable on every device now; the edge dwell is removed), ← / →, Q / E, or a sideways swipe
   on phones. At a wall the arrows are hidden and the keys do nothing: go back to the middle first.
+- On narrow (portrait) screens a turn is 30°, not 90° (owner's choice): from the middle a phone sees
+  only part of a wall, so whole-wall turns skipped the works at the sides. The view is kept as
+  `heading` (degrees clockwise from the west wall); `facing` is the nearest wall. Going back to a
+  wide screen squares up to the nearest wall.
 - Entering a room (from the entrance or another room, either way) puts the visitor in its middle,
   facing the far wall (`MAIN_WALL`, opposite the entrance).
 - At a wall, Esc (or the "Middle of the room" button, formerly "Room view") goes back to the middle,
