@@ -2,7 +2,7 @@
 // entrance, the room view and the walls.
 // Trackpads keep sending events after the fingers lift (inertia), so after each step
 // we ignore input until it goes quiet or a clearly new push starts.
-export function bindInput(el, gallery, { onActivity } = {}) {
+export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
   let acc = 0;
   let lockUntil = 0;
   let lastTime = 0;
@@ -96,6 +96,6 @@ export function bindInput(el, gallery, { onActivity } = {}) {
     else if (k === 'End') { onActivity?.(); const last = gallery.works.at(-1); if (last) gallery.go(last.stopIndex); }
     else if (k === 'Enter') { onActivity?.(); gallery.setFocus(!gallery.focused); }
     // Esc: step back from a close look first, then go to the room view
-    else if (k === 'Escape') { if (gallery.focused) gallery.setFocus(false); else if (gallery.mode === 'wall') gallery.toOverview(); }
+    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.setFocus(false); else if (gallery.mode === 'wall') gallery.toOverview(); }
   });
 }

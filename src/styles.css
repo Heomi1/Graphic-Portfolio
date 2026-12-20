@@ -87,19 +87,29 @@ body.focused .topbar, body.focused .bottombar { opacity: 0.25; transition: opaci
 body.focused .topbar:hover, body.focused .bottombar:hover { opacity: 1; }
 .topbar, .bottombar { transition: opacity 0.6s; }
 
-/* on-screen label (phones, walk-up view) */
+/* a wall label shown large on screen, after a click / tap on it */
 .caption { display: none; }
+.caption:not([hidden]) {
+  display: block; position: fixed; z-index: 3; cursor: pointer;
+  right: clamp(16px, 4vw, 56px); top: 50%; transform: translateY(-50%); width: min(400px, 34vw);
+  background: rgba(246, 243, 236, 0.97); color: var(--panel-ink); padding: 26px 28px 24px; border-radius: 2px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3); animation: caption-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  max-height: 70vh; overflow: auto;
+}
+.caption h3 { font-family: var(--serif); font-weight: 500; font-size: 32px; line-height: 1.1; margin: 0 28px 8px 0; }
+.caption .meta { font-size: 14px; color: #5b544c; margin: 0 0 14px; line-height: 1.55; }
+.caption p { font-size: 16px; line-height: 1.6; margin: 0; }
+.caption .close { top: 10px; right: 10px; }
+@keyframes caption-in { from { opacity: 0; transform: translateY(-50%) scale(0.92); } }
+body.caption-open .hint { opacity: 0; }
 @media (max-aspect-ratio: 9/10) {
   .caption:not([hidden]) {
-    display: block; position: fixed; left: 16px; right: 16px; bottom: 118px; z-index: 3;
-    background: rgba(246, 243, 236, 0.96); color: var(--panel-ink); padding: 16px 18px; border-radius: 2px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
-    max-height: 40vh; overflow: auto;
+    left: 16px; right: 16px; top: auto; bottom: 118px; width: auto; transform: none;
+    padding: 18px 20px; max-height: 45vh; animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .caption h3 { font-family: var(--serif); font-weight: 500; font-size: 24px; margin: 0 0 4px; }
-  .caption .meta { font-size: 12.5px; color: #5b544c; margin: 0 0 10px; line-height: 1.5; }
-  .caption p { font-size: 14px; line-height: 1.55; margin: 0; }
-  body.focused .hint { display: none; }
+  .caption h3 { font-size: 26px; }
+  .caption .meta { font-size: 13px; }
+  .caption p { font-size: 15px; }
 }
 
 /* dialogs */

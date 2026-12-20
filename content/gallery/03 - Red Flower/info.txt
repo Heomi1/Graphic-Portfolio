@@ -1,0 +1,11 @@
+# Placeholder info until the artist adds an "info" doc for this work in Google Drive.
+title_en: Red Flower
+title_uk: Червона квітка
+year: 2026
+medium_en: Watercolour on paper
+medium_uk: Акварель на папері
+size_cm: 45 x 60
+frame: white-gallery
+wall:
+description_en: A single red mallow bloom against loose grey-green washes.
+description_uk: Одна червона мальва на тлі вільних сіро-зелених заливок.

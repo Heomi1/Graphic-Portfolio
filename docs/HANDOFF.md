@@ -16,8 +16,9 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   each work; click / tap walks up to the work (no zoom). Esc, click again or scroll steps back.
 - **v1 scope kept deliberately small:** a single continuous wall with a strip of floor; no ceiling,
   benches or freestanding views. Wall colour only (no wall textures/photos per work yet).
-- **Labels:** always visible beside each work, like a museum. On phones the walk-up view shows the
-  label as an on-screen card.
+- **Labels:** always visible beside each work, like a museum, on phones too. Clicking / tapping a
+  label while standing at its work opens it as a large on-screen card (right side on PC, bottom on
+  phones); a click on the card, its ×, Esc or walking on closes it.
 - **Frames:** chosen per work by code name in `info.txt`; default `gilded-classic`.
 - **Languages:** Ukrainian and English with a toggle; remembered per visitor.
 - **Sound:** footsteps on wood cut from a recording the owner supplied ("footsteps on wood" by Dragon Studio), seven steps
@@ -75,6 +76,11 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
 - Lighting: each work has a painted-on light pool (cheap, all always on) plus a small set of real
   shadow-casting spotlights that follow the visitor; pictures have a little self-light so works far
   from the real spotlights still read as lit.
+- Direct light (track spotlights and their painted pools on the wall) cut to 30% (`SPOT_LEVEL` in
+  `scene.js`); the soft fill light is unchanged.
+- Two more real works from Drive: "02 - Sheep" (oil) and "03 - Red Flower" (watercolour). The artist
+  put both photos inside the "01 - The First Picture" Drive folder without info docs, so their
+  `info.txt` (title, medium, size, frame, description) are placeholders to replace.
 - `window.__gallery` now also has `mode` ('foyer' | 'overview' | 'wall'), `toOverview()`, `walls`.
 
 ## Open items / v2 candidates

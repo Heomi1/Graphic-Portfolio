@@ -23,6 +23,7 @@ const CORNER = 0.9;           // bare wall kept free at each corner
 const DOOR_CLEAR = 0.6;       // bare wall either side of the doorway
 const TRACK_OFF = 1.7;        // track lights run this far out from the wall
 const FACADE_EXT = 9;         // the outside of the south wall runs on this far past the room
+const SPOT_LEVEL = 0.3; // direct light (spotlights and their painted pools) at 30% of the original
 const STRIDE = 1.6; // metres per footstep, roughly (see planSteps)
 const MAX_SPEED = 3.2;        // m/s: long walks across the room don't turn into a rush
 const MARKER_OFF = 1.6;       // floor points sit this far out from their wall
@@ -64,12 +65,12 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onFootstep, onProgress, onStopsChanged }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onFootstep, onProgress, onStopsChanged }) {
     this.container = container;
     this.data = data;
     this.lang = lang;
     this.lowPower = lowPower;
-    this.cb = { onStop, onFocus, onFootstep, onProgress, onStopsChanged };
+    this.cb = { onStop, onFocus, onLabel, onFootstep, onProgress, onStopsChanged };
     this.works = [];       // placed works, clockwise
     this.walls = [];       // the room's four walls, clockwise from the west
     this.anchors = [];     // foyer anchor + one per work
@@ -222,7 +223,7 @@ export class Gallery {
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({
-        map: this.poolTex, color: new THREE.Color(0xffdcb4).multiplyScalar(soft ? 0.2 : 0.26),
+        map: this.poolTex, color: new THREE.Color(0xffdcb4).multiplyScalar((soft ? 0.2 : 0.26) * SPOT_LEVEL),
         blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false,
       }),
     );
@@ -595,7 +596,7 @@ export class Gallery {
       const reach = ex.size / 2 + (ex.soft ? 0.6 : 0.3);
       s.angle = Math.min(Math.atan(reach / d) * 1.15, 1.0);
       s.penumbra = ex.soft ? 0.9 : 0.55;
-      s.userData.full = (ex.wall === this.foyer ? (ex.soft ? 2.4 : 4) : 1.6) * d * d;
+      s.userData.full = (ex.wall === this.foyer ? (ex.soft ? 2.4 : 4) : 1.6) * d * d * SPOT_LEVEL;
       s.shadow.camera.updateProjectionMatrix();
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -660,15 +661,10 @@ export class Gallery {
     let v;
     if (this.focused && stop.type === 'work') {
       const e = stop.work;
-      if (this.narrow) {
-        // phones: the painting alone; its label text is shown on screen instead
-        const d = Math.max(this.distanceFor(e.frame.outerW + 0.12, e.frame.outerH + 0.5), 0.5);
-        v = { x: e.px, y: e.cy - 0.12, d, lookY: e.cy - 0.12 };
-      } else {
-        const h = Math.max(e.frame.outerH, e.label.heightM) + 0.22;
-        const d = Math.max(this.distanceFor(e.contentW + 0.3, h), 0.6);
-        v = { x: e.cx, y: e.cy + 0.01, d, lookY: e.cy };
-      }
+      // the painting with its label beside it, on phones too (tap the label to read it on screen)
+      const h = Math.max(e.frame.outerH, e.label.heightM) + 0.22;
+      const d = Math.max(this.distanceFor(e.contentW + (this.narrow ? 0.16 : 0.3), h), 0.6);
+      v = { x: e.cx, y: e.cy + 0.01, d, lookY: e.cy };
     } else if (this.narrow && stop.type === 'work') {
       const e = stop.work;
       const d = THREE.MathUtils.clamp(this.distanceFor(e.contentW + 0.45, e.frame.outerH + 1), 2.2, 7.5);
@@ -797,6 +793,18 @@ export class Gallery {
     return this.raycaster;
   }
 
+  // the wall label under the pointer, as the work it belongs to
+  pickLabel(clientX, clientY) {
+    const hits = this.ray(clientX, clientY).intersectObjects(this.works.map((w) => w.label.mesh), false);
+    return hits.length ? this.works.find((w) => w.label.mesh === hits[0].object) : null;
+  }
+
+  // a label can be opened when the visitor stands at its work
+  labelHere(clientX, clientY) {
+    const w = this.mode === 'wall' ? this.pickLabel(clientX, clientY) : null;
+    return w && this.stop.work === w ? w : null;
+  }
+
   pick(clientX, clientY) {
     const hits = this.ray(clientX, clientY).intersectObjects(this.works.map((w) => w.frame.group), true);
     if (!hits.length) return null;
@@ -820,6 +828,7 @@ export class Gallery {
     this.hoverMarker = m;
     if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
     if (this.mode === 'foyer') return 'default';
+    if (this.labelHere(clientX, clientY)) return 'pointer';
     return this.pick(clientX, clientY) ? (this.focused ? 'zoom-out' : 'zoom-in') : (this.focused ? 'zoom-out' : 'default');
   }
 
@@ -830,7 +839,9 @@ export class Gallery {
       if (work) this.go(work.stopIndex);
       return;
     }
-    const work = this.pick(clientX, clientY);
+    const labelled = this.labelHere(clientX, clientY);
+    if (labelled) { this.cb.onLabel?.(labelled.data); return; }
+    const work = this.pick(clientX, clientY) || this.pickLabel(clientX, clientY);
     if (!work) { if (this.focused) this.setFocus(false); return; }
     if (this.focused && this.stop.work === work) { this.setFocus(false); return; }
     if (this.index !== work.stopIndex) {

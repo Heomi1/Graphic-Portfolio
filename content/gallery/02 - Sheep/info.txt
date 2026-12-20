@@ -1,0 +1,11 @@
+# Placeholder info until the artist adds an "info" doc for this work in Google Drive.
+title_en: Sheep
+title_uk: Вівці
+year: 2026
+medium_en: Oil on canvas board
+medium_uk: Олія на картоні
+size_cm: 60 x 43
+frame: oak-wide
+wall:
+description_en: A flock driven along a sunlit path between bushes and long grass.
+description_uk: Отара на освітленій сонцем стежці між кущами та високою травою.

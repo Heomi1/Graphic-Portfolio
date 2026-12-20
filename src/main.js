@@ -125,17 +125,20 @@ function renderProgress(stop, i) {
   $('#next').disabled = !gallery.works.length; // the walk round the walls loops
 }
 
-// on phones the walk-up view shows the painting alone, with its label as an on-screen card
+// a click / tap on a work's wall label, when standing at it, shows the label as a large on-screen card
 let captionWork = null;
 function renderCaption(work) {
   captionWork = work;
   const el = $('#caption');
+  document.body.classList.toggle('caption-open', !!work);
   if (!work) { el.hidden = true; return; }
   el.hidden = false;
-  el.innerHTML = `<h3>${esc(work.title[lang])}</h3>
+  el.innerHTML = `<button type="button" class="close icon" aria-label="${esc(t('close'))}">×</button>
+    <h3>${esc(work.title[lang])}</h3>
     <p class="meta">${[work.year, work.medium[lang], work.sizeLabel].filter(Boolean).map(esc).join('<br>')}</p>
     ${work.description[lang] ? `<p>${esc(work.description[lang])}</p>` : ''}`;
 }
+$('#caption').addEventListener('click', () => renderCaption(null));
 
 let hintTimer = null;
 let hintUntil = 0; // a hint for a newly reached place stays at least this long
@@ -245,15 +248,16 @@ async function boot() {
       renderProgress(stop, i);
       $('#live').textContent = stopName(stop);
       setMode();
+      if (captionWork && stop.work?.data !== captionWork) renderCaption(null);
       if (intro?.active) return; // keep the address clean while the opening card is up
       const id = stop.type === 'work' ? stop.work.data.id : stop.type === 'overview' ? 'room' : '';
       history.replaceState(null, '', id ? `#/${id}` : location.pathname);
     },
     onFocus: (on, stop) => {
       document.body.classList.toggle('focused', on);
-      renderCaption(on ? stop.work.data : null);
       setHint();
     },
+    onLabel: (work) => renderCaption(captionWork === work ? null : work),
     onFootstep: (s) => sound.footstep(s),
     onStopsChanged: () => { if (gallery) { renderDots(); renderProgress(gallery.stops[gallery.index], gallery.index); } },
   });
@@ -267,7 +271,10 @@ async function boot() {
   gallery.go(Math.max(startIndex, 0), { jump: true });
   renderProgress(gallery.stops[gallery.index], gallery.index);
 
-  bindInput($('#stage'), gallery, { onActivity: hideHintSoon });
+  bindInput($('#stage'), gallery, {
+    onActivity: hideHintSoon,
+    onEscape: () => { if (!captionWork) return false; renderCaption(null); return true; },
+  });
   resolveReady();
   if (!intro) requestAnimationFrame(() => setTimeout(() => $('#loader').classList.add('done'), 350));
 }
