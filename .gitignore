@@ -4,3 +4,4 @@ public/media/
 src/generated/
 .vercel
 .env*
+assets-src/

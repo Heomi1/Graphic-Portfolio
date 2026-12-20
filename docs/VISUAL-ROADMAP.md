@@ -196,3 +196,21 @@ renders, not yet in the site.
 - Two close-up views check the joints: `detail-door` and `detail-corner`.
 - Renders: `docs/renders/a2/`, with A1 → A2 comparisons. With the furnished rooms beyond the doors, a
   view takes about 10–12 minutes at 1280 × 800 (96 samples, 4 CPU cores).
+
+### A3: scanned materials (done, December 2026)
+
+- Network: `api.polyhaven.com`, `dl.polyhaven.org` and `ambientcg.com` were added to this project's
+  cloud environment.
+- `scripts/blender/fetch_textures.py` downloads the texture sets from Poly Haven (CC0) into
+  `assets-src/textures/` (not in git; about 13 MB at 2k):
+  - plaster: `beige_wall_001` (smooth painted interior wall, 3 m sample), tinted so its average is
+    exactly `ROOM_WALL`; the scan only adds the fine surface and its sheen;
+  - wood: `oak_veneer_01` (1.83 m sample) for every parquet plank (grain turned along the plank,
+    a random offset and tone per plank, a lacquer finish that warms and deepens it) and for the oak
+    frames;
+  - stone: `marble_01` for the door sills.
+- `build_room.py --textures assets-src/textures` uses them (`mat_scanned`); without the flag it
+  falls back to the code-made materials of A1–A2.
+- Gilded frames (`mat_gilding`): gold leaf with uneven shine, darker in the hollows, and a little red
+  bole where the leaf is worn. Code-made: no scanned gilding is available under CC0.
+- Renders: `docs/renders/a3/`, with A2 → A3 comparisons.

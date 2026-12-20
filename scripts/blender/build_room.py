@@ -144,6 +144,178 @@ def mat_wood(name, tones, rough=0.4, coat=0.35, grain_scale=(2.5, 40, 1)):
     return m
 
 
+# ---------- scanned (CC0) texture sets ----------
+# A texture set is a folder holding a colour map and, optionally, normal (OpenGL), roughness, AO,
+# displacement or a packed ARM (AO, roughness, metal) map, as Poly Haven and ambientCG ship them.
+TEX_KEYS = {
+    'color': ('_diff', '_albedo', '_basecolor', '_color', '_col'),
+    'normal': ('_nor_gl', '_normalgl', '_normal_gl', '_nrm', '_normal'),
+    'rough': ('_rough', '_roughness'),
+    'ao': ('_ao', '_ambientocclusion'),
+    'arm': ('_arm',),
+}
+
+
+def find_maps(folder):
+    maps = {}
+    if not folder or not os.path.isdir(folder):
+        return maps
+    files = sorted(os.listdir(folder))
+    for key, tags in TEX_KEYS.items():
+        for f in files:
+            low = f.lower()
+            if any(t in low for t in tags) and low.rsplit('.', 1)[-1] in ('jpg', 'jpeg', 'png', 'exr', 'webp', 'tif', 'tiff'):
+                if key == 'normal' and '_dx' in low:
+                    continue  # DirectX normals: green flipped
+                maps[key] = os.path.join(folder, f)
+                break
+    return maps
+
+
+def mean_luminance(img):
+    import numpy as np
+    px = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)[::7, :3]
+    if img.colorspace_settings.name == 'sRGB':  # Image.pixels holds the stored (encoded) values
+        px = np.where(px <= 0.04045, px / 12.92, ((px + 0.055) / 1.055) ** 2.4)
+    return float((px @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)).mean())
+
+
+def mat_scanned(name, maps, size_m, mapping='box', tint=None, plank=False, rough_scale=1.0, coat=0.0, normal_strength=1.0, rotate=False, finish=None):
+    """a PBR material from a scanned texture set.
+    mapping: 'box' projects in object space (walls, stone); 'uv' uses the mesh's UVs in metres (planks).
+    tint: keep the scan's light and dark but set its average colour (so the wall colour stays ROOM_WALL).
+    plank: offset the texture and vary the tone per plank (face attribute 'plank')."""
+    m, nt, bsdf = node_mat(name)
+    N, L = nt.nodes, nt.links
+    vec = N.new('ShaderNodeVectorMath'); vec.operation = 'SCALE'; vec.inputs['Scale'].default_value = 1 / size_m
+    if mapping == 'uv':
+        uv = N.new('ShaderNodeUVMap')
+        src = uv.outputs['UV']
+        if plank:
+            attr = N.new('ShaderNodeAttribute'); attr.attribute_type = 'GEOMETRY'; attr.attribute_name = 'plank'
+            off = N.new('ShaderNodeCombineXYZ')
+            for axis, k in (('X', 37.0), ('Y', 11.0)):
+                mm = N.new('ShaderNodeMath'); mm.operation = 'MULTIPLY'; mm.inputs[1].default_value = k
+                L.new(attr.outputs['Fac'], mm.inputs[0]); L.new(mm.outputs[0], off.inputs[axis])
+            add = N.new('ShaderNodeVectorMath'); add.operation = 'ADD'
+            sc = N.new('ShaderNodeVectorMath'); sc.operation = 'SCALE'; sc.inputs['Scale'].default_value = 1 / size_m
+            L.new(src, sc.inputs[0]); L.new(sc.outputs['Vector'], add.inputs[0]); L.new(off.outputs['Vector'], add.inputs[1])
+            coords = add.outputs['Vector']
+            if rotate:  # the scan's grain runs along its height: turn it to run along the plank
+                rot = N.new('ShaderNodeVectorRotate'); rot.rotation_type = 'Z_AXIS'; rot.inputs['Angle'].default_value = math.pi / 2
+                L.new(coords, rot.inputs['Vector']); coords = rot.outputs['Vector']
+        else:
+            L.new(src, vec.inputs[0]); coords = vec.outputs['Vector']
+    else:
+        tc = N.new('ShaderNodeTexCoord')
+        L.new(tc.outputs['Object'], vec.inputs[0]); coords = vec.outputs['Vector']
+
+    def tex(path, non_color):
+        t = N.new('ShaderNodeTexImage')
+        t.image = bpy.data.images.load(path, check_existing=True)
+        t.image.colorspace_settings.name = 'Non-Color' if non_color else 'sRGB'
+        if mapping == 'box':
+            t.projection = 'BOX'; t.projection_blend = 0.2
+        L.new(coords, t.inputs['Vector'])
+        return t
+
+    col = tex(maps['color'], False)
+    color_out = col.outputs['Color']
+    if tint is not None:
+        # scan's luminance around its mean, times the wanted colour
+        bw = N.new('ShaderNodeRGBToBW'); L.new(color_out, bw.inputs['Color'])
+        k = N.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 1 / max(mean_luminance(col.image), 1e-3)
+        L.new(bw.outputs['Val'], k.inputs[0])
+        mix = N.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs['Factor'].default_value = 1
+        mix.inputs['A'].default_value = tint
+        cmb = N.new('ShaderNodeCombineColor')
+        for c in ('Red', 'Green', 'Blue'):
+            L.new(k.outputs[0], cmb.inputs[c])
+        L.new(cmb.outputs['Color'], mix.inputs['B'])
+        color_out = mix.outputs['Result']
+    if finish is not None:
+        # a finish (oil, lacquer) deepens and warms raw wood: multiply by a linear colour
+        fm = N.new('ShaderNodeMix'); fm.data_type = 'RGBA'; fm.blend_type = 'MULTIPLY'; fm.inputs['Factor'].default_value = 1
+        fm.inputs['B'].default_value = finish
+        L.new(color_out, fm.inputs['A']); color_out = fm.outputs['Result']
+    if plank:
+        attr2 = N.new('ShaderNodeAttribute'); attr2.attribute_type = 'GEOMETRY'; attr2.attribute_name = 'plank'
+        val = N.new('ShaderNodeMapRange'); val.inputs['To Min'].default_value = 0.82; val.inputs['To Max'].default_value = 1.12
+        L.new(attr2.outputs['Fac'], val.inputs['Value'])
+        hsv = N.new('ShaderNodeHueSaturation'); L.new(color_out, hsv.inputs['Color'])
+        L.new(val.outputs['Result'], hsv.inputs['Value'])
+        color_out = hsv.outputs['Color']
+    if 'ao' in maps:
+        ao = tex(maps['ao'], True)
+        mul = N.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs['Factor'].default_value = 0.6
+        L.new(color_out, mul.inputs['A']); L.new(ao.outputs['Color'], mul.inputs['B'])
+        color_out = mul.outputs['Result']
+    L.new(color_out, bsdf.inputs['Base Color'])
+
+    rough_src = None
+    if 'rough' in maps:
+        rough_src = tex(maps['rough'], True).outputs['Color']
+    elif 'arm' in maps:
+        sep = N.new('ShaderNodeSeparateColor'); L.new(tex(maps['arm'], True).outputs['Color'], sep.inputs['Color'])
+        rough_src = sep.outputs['Green']
+    if rough_src is not None:
+        rs = N.new('ShaderNodeMath'); rs.operation = 'MULTIPLY'; rs.inputs[1].default_value = rough_scale; rs.use_clamp = True
+        L.new(rough_src, rs.inputs[0]); L.new(rs.outputs[0], bsdf.inputs['Roughness'])
+    if 'normal' in maps:
+        nm = N.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = normal_strength
+        L.new(tex(maps['normal'], True).outputs['Color'], nm.inputs['Color'])
+        L.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+    if coat:
+        bsdf.inputs['Coat Weight'].default_value = coat
+        bsdf.inputs['Coat Roughness'].default_value = 0.1
+    return m
+
+
+def mat_gilding(name, color_hex, rough=0.3):
+    """water gilding: gold leaf with uneven shine and slight wear, darker where dust settles in the
+    hollows (ambient occlusion), and a hint of the red bole showing through on the worn high points"""
+    m, nt, bsdf = node_mat(name)
+    N, L = nt.nodes, nt.links
+    tc = N.new('ShaderNodeTexCoord')
+    nz = N.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 35; nz.inputs['Detail'].default_value = 3
+    L.new(tc.outputs['Object'], nz.inputs['Vector'])
+    wear = N.new('ShaderNodeTexNoise'); wear.inputs['Scale'].default_value = 25; wear.inputs['Detail'].default_value = 4
+    L.new(tc.outputs['Object'], wear.inputs['Vector'])
+    gold = hex_lin(color_hex)
+    ramp = N.new('ShaderNodeValToRGB')
+    ramp.color_ramp.elements[0].color = tuple(c * 0.92 for c in gold[:3]) + (1,)
+    ramp.color_ramp.elements[1].color = tuple(min(1, c * 1.04) for c in gold[:3]) + (1,)
+    L.new(nz.outputs['Fac'], ramp.inputs['Fac'])
+    # bole: a little red-brown where the leaf is worn
+    wr = N.new('ShaderNodeMapRange'); wr.inputs['From Min'].default_value = 0.62; wr.inputs['From Max'].default_value = 0.72
+    wr.inputs['To Max'].default_value = 0.25
+    L.new(wear.outputs['Fac'], wr.inputs['Value'])
+    bole = N.new('ShaderNodeMix'); bole.data_type = 'RGBA'
+    L.new(wr.outputs['Result'], bole.inputs['Factor']); L.new(ramp.outputs['Color'], bole.inputs['A'])
+    bole.inputs['B'].default_value = hex_lin('#6b2e1c')
+    # dust in the hollows
+    ao = N.new('ShaderNodeAmbientOcclusion'); ao.inputs['Distance'].default_value = 0.01; ao.samples = 8
+    dirt = N.new('ShaderNodeMix'); dirt.data_type = 'RGBA'; dirt.blend_type = 'MULTIPLY'
+    L.new(bole.outputs['Result'], dirt.inputs['A'])
+    aor = N.new('ShaderNodeMapRange'); aor.inputs['To Min'].default_value = 0.45; aor.inputs['To Max'].default_value = 1.0
+    L.new(ao.outputs['AO'], aor.inputs['Value'])
+    cmb = N.new('ShaderNodeCombineColor')
+    for c in ('Red', 'Green', 'Blue'):
+        L.new(aor.outputs['Result'], cmb.inputs[c])
+    L.new(cmb.outputs['Color'], dirt.inputs['B']); dirt.inputs['Factor'].default_value = 1
+    L.new(dirt.outputs['Result'], bsdf.inputs['Base Color'])
+    # metal where gilded, not where the bole shows
+    mt = N.new('ShaderNodeMath'); mt.operation = 'SUBTRACT'; mt.inputs[0].default_value = 1.0
+    L.new(wr.outputs['Result'], mt.inputs[1]); L.new(mt.outputs[0], bsdf.inputs['Metallic'])
+    rr = N.new('ShaderNodeMapRange'); rr.inputs['To Min'].default_value = rough * 0.85; rr.inputs['To Max'].default_value = rough * 1.2
+    L.new(nz.outputs['Fac'], rr.inputs['Value']); L.new(rr.outputs['Result'], bsdf.inputs['Roughness'])
+    bump = N.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.015; bump.inputs['Distance'].default_value = 0.0002
+    L.new(nz.outputs['Fac'], bump.inputs['Height']); L.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    return m
+
+
 def mat_image(path, name):
     m, nt, bsdf = node_mat(name)
     N, L = nt.nodes, nt.links
@@ -567,6 +739,7 @@ def main():
     ap.add_argument('--tint', type=float, default=-10)
     ap.add_argument('--exposure', type=float, default=0.2)
     ap.add_argument('--blend', default='')
+    ap.add_argument('--textures', default='', help='folder of scanned texture sets: plaster/, wood/, stone/')
     a = ap.parse_args(argv)
 
     lay = json.load(open(a.layout))
@@ -583,8 +756,8 @@ def main():
         'dark': mat_simple('Skirting', hex_lin('#2b2521'), 0.45),
         'stone': mat_simple('Stone', hex_lin('#bdb6aa'), 0.35),
         'floor': mat_wood('Parquet', ['#5e4433', '#6d4f3a', '#7a5a41', '#6a4c38', '#563d2d'], rough=0.38, coat=0.4),
-        'gold': mat_simple('Gold', hex_lin('#d9b16a'), 0.3, metal=1),
-        'goldDeep': mat_simple('GoldDeep', hex_lin('#a8803c'), 0.42, metal=1),
+        'gold': mat_gilding('Gold', '#d9b16a', 0.28),
+        'goldDeep': mat_gilding('GoldDeep', '#b08a44', 0.4),
         'oak': mat_wood('Oak', ['#b98d5c', '#c49866', '#ad8253'], rough=0.55, coat=0.1, grain_scale=(6, 60, 1)),
         'darkOak': mat_wood('DarkOak', ['#6e4a2c', '#7d5633', '#62412a'], rough=0.5, coat=0.15, grain_scale=(6, 60, 1)),
         'black': mat_simple('Black', hex_lin('#141312'), 0.45),
@@ -597,6 +770,15 @@ def main():
         'can': mat_simple('Can', hex_lin('#e9e6e0'), 0.35, metal=0.2),
         'lens': mat_emit('Lens', (1, 0.93, 0.82, 1), 40),
     }
+    # scanned materials replace the code-made ones where a texture set is supplied
+    tx = lambda sub: find_maps(os.path.join(a.textures, sub)) if a.textures else {}
+    if (mp := tx('plaster')).get('color'):
+        mats['wall'] = mat_scanned('PlasterScan', mp, 3.0, 'box', tint=hex_lin(ROOM_WALL), rough_scale=1.0, normal_strength=0.6)
+    if (mp := tx('wood')).get('color'):
+        mats['floor'] = mat_scanned('ParquetScan', mp, 1.83, 'uv', plank=True, rough_scale=0.7, coat=0.4, rotate=True, finish=(0.55, 0.42, 0.34, 1))
+        mats['oak'] = mat_scanned('OakScan', mp, 1.83, 'box', rough_scale=1.0, coat=0.1, finish=(0.85, 0.75, 0.62, 1))
+    if (mp := tx('stone')).get('color'):
+        mats['stone'] = mat_scanned('StoneScan', mp, 4.5, 'box', rough_scale=0.8)
     room_shell('', 0.0, 0.0, S, doors, mats)
     thresholds(S / 2, doors, mats)
     build_neighbours(S, doors, mats, a.fill)
