@@ -5,21 +5,21 @@ portfolio") over a blurred grid of all the works; one scroll clears the card and
 focus, the next leads to the entrance wall with the artist's name and portrait (or click a work in the
 grid to go straight to it).
 
-The next scroll enters the first room. There are several rooms, laid out in a snake (down, across, up,
-across…), each with warm-beige walls under a ceiling with track lights, on herringbone parquet, joined
-by doorways in the middle of their walls. The entrance wall is the outside of the first room's door
-wall. From a room's doorway, points on the floor (one in front of every work, and one in each
-doorway between rooms, seen once you turn) can be clicked to walk there, like Street View; clicking a painting does the same. Scroll / swipe / arrow keys walk from work
-to work, turn round the corners, and go through the doorway into the next room. The walk is linear
-(foyer → room 1 → … → last room) and ends at a thank-you wall in the last room, where clicking the
-email address copies it. A click on a work walks up to it (the work and its label); a second click
-goes closer still, until the painting fills the screen. Esc, scroll or a click steps back one level at a
-time, then Esc (or the **Room view** button) returns to the current room's doorway view. Q / E, or resting the cursor at the left or
-right eighth (12.5%) of the screen for a moment turns (an arrow shows it is coming; phones get tap arrows at the
-edges): from the doorway view the visitor steps in and looks back at the works beside the entrance; at
-a wall, they look along the room. The other side, a scroll or Esc turns back. A jump across
-two or more rooms (Home, the dots, a deep link) fades to dark instead of walking through every room.
-F1 hides the menus and hints for a clean view (F1 again brings them back). Ukrainian and English, switchable at any time.
+There are several rooms, laid out in a snake (down, across, up, across…), each with warm-beige walls
+under a ceiling with track lights, on herringbone parquet, joined by doorways in the middle of their
+walls. The entrance wall is the outside of the first room's door wall; clicking its doorway (or Enter)
+goes in.
+
+Getting round is mostly by clicking. Entering a room puts the visitor in its middle, facing the far
+wall. From there the side arrows, ← / → or Q / E (a sideways swipe on phones) turn a quarter on the
+spot, so any of the four walls can be faced. Points on the floor (one in front of every work, one in
+each doorway) and the paintings and doorways themselves can be clicked to walk there. At a wall,
+scroll / swipe / arrow keys slide from work to work, turning round the corners and on round the room;
+Esc (or the **Middle of the room** button) goes back to the middle, still facing that wall. The tour
+ends at a thank-you wall in the last room, where clicking the email address copies it. A click on a
+work walks up to it (the work and its label); a second click goes closer still, until the painting
+fills the screen; Esc or a click steps back one level at a time. A jump across two or more rooms (Home,
+the dots, a deep link) fades to dark instead of walking through every room. F1 hides the menus and hints for a clean view (F1 again brings them back). Ukrainian and English, switchable at any time.
 
 Built with [Vite](https://vite.dev) and [three.js](https://threejs.org). Textures (plaster, oak floor,
 frame wood, gilding) are generated in code, so the only image files are the artworks themselves.

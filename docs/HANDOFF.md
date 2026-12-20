@@ -1,4 +1,4 @@
-# Handoff: version 1 → version 2
+# Handoff: version 1 → version 2 → version 3
 
 Read this first when picking the project up in a new session.
 
@@ -127,6 +127,31 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   bright panel as a white glare, whichever way a room faces.
 - `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,
   `spaces` (rooms, each with `walls`), `regionOf(pos)`.
+
+## v3: click-first navigation
+
+Decisions made with the owner at the start of v3:
+
+- Clicks are the main way round. Scrolling (wheel, trackpad, swipe, arrow keys) only slides along the
+  walls: from work to work, turning at the corners (as in v2), and looping round the room. Walls
+  without works are skipped. It never leaves the room. Scrolling in the middle of a room does nothing.
+  Scrolling during a close look walks on to the next work, standing back.
+- In each room the visitor stands in its middle (`facing` 0–3 in `scene.js`, the wall faced; the old
+  doorway view and the 125° `turn` are gone). Turns are 90° on the spot, only in the middle: the side
+  arrows (clickable on every device now; the edge dwell is removed), ← / →, Q / E, or a sideways swipe
+  on phones. At a wall the arrows are hidden and the keys do nothing: go back to the middle first.
+- Entering a room (from the entrance or another room, either way) puts the visitor in its middle,
+  facing the far wall (`MAIN_WALL`, opposite the entrance).
+- At a wall, Esc (or the "Middle of the room" button, formerly "Room view") goes back to the middle,
+  facing the wall the visitor was at (`toMiddle`).
+- Floor points stay for the works on all four walls, plus one in each doorway. The doorway openings
+  can be clicked too (invisible panes in `doorways`). Room 1's entrance has a point just outside, in
+  the entrance hall: from the entrance it leads in, from room 1 back out.
+- The entrance view now takes in the doorway; a click on it (or Enter) goes in. On phones the entrance
+  is three parts (name, photo, doorway), slid between like a wall.
+- The bottom bar's ‹ › still step through all stops in a line (entrance, room middle, works, next room…).
+- `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
+  `turnZone` are gone.
 
 ## Open items / v2 candidates
 

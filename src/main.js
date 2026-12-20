@@ -80,10 +80,11 @@ function fadeThrough(move) {
   }, 520);
 }
 
-// the turn arrows: which way the visitor can turn from here
+// the turn arrows: shown only in the middle of a room, where the visitor can turn
 function updateTurnButtons() {
-  $('#turn-left').hidden = !gallery?.turnAvailable(-1);
-  $('#turn-right').hidden = !gallery?.turnAvailable(1);
+  const on = Boolean(gallery?.turnAvailable());
+  $('#turn-left').hidden = !on;
+  $('#turn-right').hidden = !on;
 }
 $('#turn-left').addEventListener('click', () => { hideHintSoon(); gallery?.turnBy(-1); });
 $('#turn-right').addEventListener('click', () => { hideHintSoon(); gallery?.turnBy(1); });
@@ -92,7 +93,6 @@ function setHint() {
   const h = $('#hint');
   const mode = gallery?.mode;
   const key = gallery?.zoom === 2 ? 'closeHint' : gallery?.focused ? 'focusHint'
-    : gallery?.turn ? 'turnedHint'
     : gallery?.stop?.type === 'signoff' ? 'signoffHint'
     : mode === 'overview' ? 'overviewHint'
     : mode === 'wall' ? 'wallHint'
@@ -100,7 +100,7 @@ function setHint() {
   h.textContent = t(touchFirst && STRINGS[lang][`${key}Touch`] ? `${key}Touch` : key);
 }
 
-// where the visitor is (entrance, room view, at a wall): a body class for the styles, and the hint
+// where the visitor is (entrance, middle of a room, at a wall): a body class for the styles, and the hint
 let lastMode = null;
 function setMode() {
   const mode = gallery.mode;
@@ -135,7 +135,7 @@ function stopName(stop) {
   return stop.work.data.title[lang];
 }
 
-// the address in the URL for a stop: a work's id, a room's id for its doorway view ('room' for room 1)
+// the address in the URL for a stop: a work's id, a room's id for its middle ('room' for room 1)
 function stopId(stop) {
   if (stop.type === 'work') return stop.work.data.id;
   if (stop.type === 'overview') return stop.space.index === 0 ? 'room' : stop.space.room.id;
@@ -234,7 +234,7 @@ $('#btn-sound').addEventListener('click', () => {
 });
 $('#prev').addEventListener('click', () => { hideHintSoon(); gallery?.prev(); });
 $('#next').addEventListener('click', () => { hideHintSoon(); gallery?.next(); });
-$('#btn-room').addEventListener('click', () => { hideHintSoon(); if (gallery?.focused) gallery.setFocus(false, false); gallery?.toOverview(); });
+$('#btn-room').addEventListener('click', () => { hideHintSoon(); gallery?.toMiddle(); });
 
 // ---------- opening scene ----------
 function introText(key, work) {
@@ -347,10 +347,6 @@ async function boot() {
   bindInput($('#stage'), gallery, {
     onActivity: hideHintSoon,
     onEscape: () => { if (!captionWork) return false; renderCaption(null); return true; },
-    onEdge: (dir) => {
-      $('#turn-left').classList.toggle('cue', dir < 0);
-      $('#turn-right').classList.toggle('cue', dir > 0);
-    },
   });
   resolveReady();
   if (!intro) requestAnimationFrame(() => setTimeout(() => $('#loader').classList.add('done'), 350));

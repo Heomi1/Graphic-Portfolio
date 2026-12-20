@@ -11,6 +11,10 @@ import { createLabel, createWallText, SERIF, SANS } from './text.js';
 // wall: x runs left → right as seen by someone facing it, z points out of the wall into the room, y is up.
 // The entrance wall with the name and portrait is the outside of room 1's south wall, beside the door.
 // Every move is a walk.
+// Navigation (v3): in each room the visitor stands in the middle and faces one of its four walls, turning
+// 90° on the spot. Clicking a work (or its floor point) walks up to it; at a wall, scroll slides from work
+// to work round the room, turning at the corners; Esc goes back to the middle. Rooms are changed by
+// clicking a doorway (or its floor point); entering a room puts the visitor in its middle, facing the far wall.
 const ROOM_H = 4.6;
 const FOYER_H = 6;
 const WALL_T = 0.3;
@@ -29,7 +33,8 @@ const STRIDE = 1.6; // metres per footstep, roughly (see planSteps)
 const MAX_SPEED = 3.2;        // m/s: long walks across the room don't turn into a rush
 const MARKER_OFF = 1.6;       // floor points sit this far out from their wall
 const FOV = 42;
-const OVERVIEW_HFOV = 78;     // horizontal field of view standing in the doorway
+const OVERVIEW_HFOV = 84;     // horizontal field of view standing in the middle of a room
+const MAIN_WALL = 1;          // the far wall, opposite the entrance: faced on entering a room
 
 // Unity-style critically damped spring: smooth, interruptible motion.
 function smoothDamp(cur, target, state, key, smoothTime, dt) {
@@ -85,9 +90,10 @@ export class Gallery {
     this.stops = [];       // anchors expanded for the current screen shape
     this.exhibits = [];    // things that get a spotlight
     this.markers = [];     // floor points
+    this.doorways = [];    // invisible click targets filling the doorways
     this.texts = [];       // redrawn on language change
     this.index = 0;
-    this.turn = 0; // -1 turned left, 1 turned right, 0 facing ahead
+    this.facing = MAIN_WALL; // in the middle of a room: the wall faced (0 west, 1 north, 2 east, 3 south)
     this.zoom = 0; // 0 standing back, 1 close (work + label), 2 closer (the painting fills the view)
     this.fadeToken = null;
     this.vel = {};
@@ -557,11 +563,25 @@ export class Gallery {
     }
 
     // floor points: one in front of every work, and one in each doorway between rooms (seen from both
-    // rooms; it leads to the other one)
+    // rooms; it leads to the other one). Room 1's entrance has one just outside, in the entrance hall:
+    // from the entrance it leads in, from room 1 back out. (`null` stands for the entrance.)
     const spots = this.works.map((w) => ({ p: w.wall.toWorld(w.px, 0, MARKER_OFF), work: w, spaces: [w.space] }));
     for (const sp of this.spaces) {
       const next = this.spaces[sp.index + 1];
       if (next) spots.push({ p: this.doorPoint(sp, sp.exitWall, -WALL_T), spaces: [sp, next], door: (here) => (here === sp ? next : sp).stopIndex });
+    }
+    if (first) spots.push({ p: this.doorPoint(first, 3, -WALL_T - 1.1), spaces: [first, null], door: (here) => (here === first ? 0 : first.stopIndex) });
+    // the doorways themselves can be clicked too: an invisible pane in each opening, leading the same way
+    const pane = new THREE.PlaneGeometry(DOOR_W, DOOR_H);
+    for (const s of spots.filter((x) => x.door)) {
+      const [a, b] = s.spaces;
+      const wall = a.walls[b === null ? 3 : a.exitWall];
+      const m = new THREE.Mesh(pane, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      m.position.set(wall.length / 2, DOOR_H / 2, -WALL_T / 2);
+      m.visible = false; // never drawn; rays still find it
+      Object.assign(m.userData, { spaces: s.spaces, door: s.door });
+      wall.group.add(m);
+      this.doorways.push(m);
     }
     for (const { p, work, spaces, door } of spots) {
       const m = new THREE.Mesh(
@@ -627,12 +647,14 @@ export class Gallery {
       ex.lightPos.y = 3.9;
     }
 
+    // the view takes in the doorway beside the wall: clicking it goes in
     this.anchors.unshift({
-      type: 'intro', wall: foyer, cx: introW / 2, viewW: introW * 0.96, viewH: 2.4, lookY: HANG_Y + 0.05,
-      // on narrow (portrait) screens the entrance is seen in two steps: the name, then the photo
+      type: 'intro', wall: foyer, cx: (0.1 + doorR + 0.7) / 2, viewW: doorR + 0.6, viewH: 2.9, lookY: HANG_Y + 0.15,
+      // on narrow (portrait) screens the entrance is seen in steps along it: the name, the photo, the doorway
       parts: [
         { cx: 1.95, viewW: 3.1, viewH: 2.2, lookY: HANG_Y + 0.2 },
         { cx: 4.05, viewW: 1.3, viewH: 1.8, lookY: HANG_Y + 0.1 },
+        { cx: (doorL + doorR) / 2, viewW: DOOR_W + 0.8, viewH: DOOR_H + 0.6, lookY: 1.5 },
       ],
     });
   }
@@ -770,25 +792,14 @@ export class Gallery {
   // where the camera stands and looks for a stop, in world space
   viewFor(stop) {
     if (stop.type === 'overview') {
-      // in the room's doorway, looking in
-      const S = this.S;
+      // in the middle of the room, facing one of its walls, with a gentle parallax from the mouse
       const px = -this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
-      if (this.turn) {
-        const s = this.turn;
-        // stand across the room and look back about 125°: the side wall's doorway, the works beside the
-        // entrance and the entrance doorway are all in view
-        const x = -s * 0.3 * S, z = -0.1 * S, a = THREE.MathUtils.degToRad(125);
-        const pos = stop.space.toWorld(x, 1.62 + py, z);
-        const look = stop.space.toWorld(x + s * Math.sin(a) * 8, 1.2, z - Math.cos(a) * 8);
-        const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
-        pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
-        return { pos, look, fov: this.overviewFov() };
-      }
-      return {
-        pos: stop.space.toWorld(px, 1.62 + py, S / 2 + 0.25),
-        look: stop.space.toWorld(0, 1.3, -S / 2),
-        fov: this.overviewFov(),
-      };
+      const wall = stop.space.walls[this.facing];
+      const pos = stop.space.toWorld(0, 1.62 + py, 0);
+      const look = wall.toWorld(wall.length / 2, 1.4, 0);
+      const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
+      pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
+      return { pos, look, fov: this.overviewFov() };
     }
     const wall = stop.wall;
     let v;
@@ -817,10 +828,6 @@ export class Gallery {
       v = { x: stop.cx, y: 1.5, d, lookY };
     }
     v.d = Math.min(v.d, wall.reach);
-    if (this.turn && !this.focused) {
-      // turned at the wall: look along the room, towards the next (or previous) wall
-      return { pos: wall.toWorld(v.x, v.y, v.d), look: wall.toWorld(v.x + this.turn * 6, 1.45, v.d + 1.2), fov: FOV };
-    }
     return { pos: wall.toWorld(v.x, v.y, v.d), look: wall.toWorld(v.x, v.lookY, 0), fov: FOV };
   }
 
@@ -867,14 +874,15 @@ export class Gallery {
     return d === 1 || d === 3;
   }
 
-  go(index, { jump = false, arrive = false } = {}) {
+  // `facing`: for a room's middle, the wall to face (the far wall unless said otherwise)
+  go(index, { jump = false, arrive = false, facing = MAIN_WALL } = {}) {
     const i = THREE.MathUtils.clamp(index, 0, this.stops.length - 1);
     if (i !== this.index && this.focused) this.setFocus(false, false);
     const to = this.stops[i];
     this.index = i;
     this.path = [];
     this.fadeToken = null;
-    if (this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
+    if (to.type === 'overview') this.facing = facing;
     const from = this.regionOf(this.camPos), toRegion = to.space ? to.space.index : -1;
     if (!jump && Math.abs(toRegion - from) >= 2 && this.cb.onFade) {
       // a long way (through other rooms): fade to dark, move there, fade back in
@@ -950,47 +958,62 @@ export class Gallery {
   get focused() { return this.zoom > 0; }
   get mode() { const t = this.stop?.type; return t === 'work' || t === 'signoff' ? 'wall' : t === 'overview' ? 'overview' : 'foyer'; }
 
-  // the walk is one line: entrance, room 1, room 2 … the thank-you note
+  // the stops in a line: entrance, room 1, room 2 … the thank-you note (the bottom bar's arrows)
   next() { if (this.index < this.stops.length - 1) this.go(this.index + 1); }
   prev() { if (this.index > 0) this.go(this.index - 1); }
 
-  // the doorway view of the room the visitor is in
-  toOverview() {
-    const s = this.stop?.space;
-    const i = s ? s.stopIndex : this.overviewIndex;
-    if (i !== this.index) this.go(i);
-    else if (this.turn) this.turnBy(-this.turn);
+  // At a wall: on to the next work along the walls of this room (dir 1 right, -1 left), round the corners
+  // and on round the room. At the entrance: along its wall (on phones it is seen in parts).
+  slide(dir) {
+    const st = this.stop;
+    if (!st || this.fadeToken) return;
+    if (st.type === 'intro') {
+      if (this.stops[this.index + dir]?.type === 'intro') this.go(this.index + dir);
+      return;
+    }
+    if (this.mode !== 'wall') return;
+    // clockwise round the room is left to right along each wall, wall after wall (west, north, east, south)
+    const key = (s) => s.wall.order * this.S + s.cx;
+    const loop = this.stops.map((s, i) => ({ s, i }))
+      .filter(({ s }) => (s.type === 'work' || s.type === 'signoff') && s.space === st.space)
+      .sort((a, b) => key(a.s) - key(b.s));
+    if (loop.length < 2) return;
+    const k = loop.findIndex((e) => e.i === this.index);
+    this.go(loop[(k + dir + loop.length) % loop.length].i);
+  }
+
+  // back to the middle of the room the visitor is in, facing the wall they were at
+  toMiddle() {
+    const st = this.stop;
+    if (!st?.space || st.type === 'overview') return;
+    if (this.focused) this.setFocus(false, false);
+    this.go(st.space.stopIndex, { facing: st.wall.order });
+  }
+
+  // the entrance: walk in, to the middle of room 1
+  enter() {
+    if (this.mode === 'foyer' && this.spaces[0]) this.go(this.spaces[0].stopIndex);
   }
 
   // ---------- turning ----------
-  // Rest the cursor at a screen edge (or tap an edge arrow on phones) to turn; the other edge turns back.
-  // whether this place allows a turn that way at all (the page shows its turn arrows by this)
-  turnAvailable(dir) {
-    const t = this.stop?.type;
-    if (this.focused || (t !== 'overview' && t !== 'work' && t !== 'signoff')) return false;
-    return this.turn === 0 || this.turn === -dir;
+  // Only in the middle of a room: a quarter turn on the spot (dir 1 right, -1 left), by the side arrows,
+  // Q / E, the arrow keys or a sideways swipe.
+  turnAvailable() {
+    return this.stop?.type === 'overview' && !this.focused;
   }
 
-  // …and whether it can happen now (not mid-walk or mid-fade)
-  canTurn(dir) {
-    return !this.fadeToken && !this.path.length && this.turnAvailable(dir);
+  // …and whether it can happen now (not while walking through a doorway or fading)
+  canTurn() {
+    return !this.fadeToken && !this.path.length && this.turnAvailable();
   }
 
   turnBy(dir) {
-    if (!this.canTurn(dir)) return;
-    this.turn = this.turn ? 0 : dir;
+    if (!this.canTurn()) return;
+    this.facing = (this.facing + dir + 4) % 4;
     this.applyStop(false);
     this.planSteps(this.stop);
     if (this.camPos.distanceTo(this.target.pos) < 0.3) this.stride = Infinity; // turning on the spot: no steps
-    this.cb.onTurn?.(this.turn);
-  }
-
-  // the screen edge under the pointer that would turn, if any: -1 left, 1 right, 0 none
-  turnZone(clientX) {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const f = (clientX - rect.left) / rect.width;
-    const dir = f < 0.125 ? -1 : f > 0.875 ? 1 : 0;
-    return dir && this.canTurn(dir) ? dir : 0;
+    this.cb.onTurn?.(this.facing);
   }
 
   setFocus(on, apply = true) { this.setZoom(on ? 1 : 0, apply); }
@@ -1000,7 +1023,6 @@ export class Gallery {
     const stop = this.stop;
     level = stop.type === 'work' ? THREE.MathUtils.clamp(level, 0, 2) : 0;
     if (level === this.zoom) return;
-    if (level && this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
     this.zoom = level;
     if (level) this.ensureLoaded(stop.work, 'large');
     if (apply && !this.fadeToken) this.applyStop(false);
@@ -1053,9 +1075,17 @@ export class Gallery {
     return wall && wall.distance < hits[0].distance - 0.01 ? null : hits[0];
   }
 
+  // a floor point, or a doorway, that can be clicked from here (the middle of a room, or the entrance)
   pickMarker(clientX, clientY) {
-    if (this.mode !== 'overview') return null;
-    return this.firstHit(clientX, clientY, this.markers.filter((m) => m.visible), false)?.object ?? null;
+    if (this.mode !== 'overview' && this.mode !== 'foyer') return null;
+    const here = this.stop.space ?? null;
+    const doors = this.doorways.filter((d) => d.userData.spaces.includes(here));
+    return this.firstHit(clientX, clientY, [...this.markers.filter((m) => m.visible), ...doors], false)?.object ?? null;
+  }
+
+  // the floor point standing for a doorway pane (to highlight it while the doorway is under the pointer)
+  markerFor(o) {
+    return o && !this.markers.includes(o) ? this.markers.find((m) => m.userData.door === o.userData.door) : o;
   }
 
   pointerMove(clientX, clientY) {
@@ -1063,12 +1093,13 @@ export class Gallery {
     this.parallax.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.parallax.y = ((clientY - rect.top) / rect.height) * 2 - 1;
     if (this.mode === 'overview' && !this.path.length && !this.fadeToken) this.target = this.viewFor(this.stop);
-    const m = this.pickMarker(clientX, clientY);
+    const hit = this.pickMarker(clientX, clientY);
+    const m = this.markerFor(hit);
     if (m !== this.hoverMarker) this.needsRender = true;
     this.hoverMarker = m;
     if (this.pickEmail(clientX, clientY)) return 'copy';
-    if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
-    if (this.mode === 'foyer') return 'default';
+    if (this.mode === 'overview') return (hit || this.pick(clientX, clientY)) ? 'pointer' : 'default';
+    if (this.mode === 'foyer') return hit ? 'pointer' : 'default';
     if (this.labelHere(clientX, clientY)) return 'pointer';
     const w = this.pick(clientX, clientY);
     if (w) return this.focused && w === this.stop.work ? (this.zoom === 1 ? 'zoom-in' : 'zoom-out') : 'zoom-in';
@@ -1077,9 +1108,10 @@ export class Gallery {
 
   click(clientX, clientY) {
     if (this.pickEmail(clientX, clientY)) { this.cb.onCopyEmail?.(this.data.about.email); return; }
-    if (this.mode === 'overview') {
+    if (this.mode === 'overview' || this.mode === 'foyer') {
       const m = this.pickMarker(clientX, clientY);
-      if (m?.userData.door) { this.go(m.userData.door(this.stop.space)); return; } // through the doorway to the next room's view
+      if (m?.userData.door) { this.go(m.userData.door(this.stop.space ?? null)); return; } // through the doorway, to the middle of the next room
+      if (this.mode === 'foyer') return;
       const work = m ? m.userData.work : this.pick(clientX, clientY);
       if (work) this.go(work.stopIndex);
       return;
@@ -1226,12 +1258,12 @@ export class Gallery {
 
   // fades the floor points in and out and gives them a slow pulse; true while any is on screen
   updateMarkers(dt) {
-    const want = this.mode === 'overview' ? 1 : 0;
+    const want = this.mode === 'overview' || this.mode === 'foyer' ? 1 : 0;
     const before = this.markerFade;
     this.markerFade += Math.sign(want - this.markerFade) * Math.min(Math.abs(want - this.markerFade), dt / 0.6);
     if (this.markerFade !== before) this.needsRender = true;
     const time = performance.now() / 1000;
-    const here = this.stop?.space;
+    const here = this.stop?.space ?? null;
     for (const m of this.markers) {
       m.visible = this.markerFade > 0.001 && m.userData.spaces.includes(here);
       const hover = m === this.hoverMarker;
