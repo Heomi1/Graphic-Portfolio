@@ -1,0 +1,10 @@
+title_en: Running flock
+title_uk: Демо: Running flock
+year: 2026
+medium_en: Demo crop of a real work
+medium_uk: Демо-фрагмент справжньої роботи
+size_cm: 72 x 36
+frame: oak-wide
+wall: #E9E5EE
+description_en: A demo work for testing the rooms. This room will be removed once real works are added.
+description_uk: Демо-робота для перевірки зал. Цю залу буде видалено, коли з’являться справжні роботи.

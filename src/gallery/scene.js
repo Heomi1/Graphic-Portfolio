@@ -5,12 +5,12 @@ import { buildFrame } from './frames.js';
 import { createLabel, createWallText, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
-// One room, entered from the south through a doorway. Standing in the doorway you look north.
-// Walls are numbered clockwise from the left one: west (0), north (1), east (2), south (3).
-// Every wall is a group whose local axes match the old single wall: x runs left → right as seen
-// by someone facing it, z points out of the wall into the room, y is up. The entrance wall with the
-// name and portrait is the outside of the south wall, beside the doorway: the visitor walks from it
-// through the door into the room. Every move is a walk.
+// A row of rooms (see layout), entered from a foyer outside room 1. Each room is built in its own frame:
+// you come in through its south wall, looking north. Its walls are numbered clockwise from the left one:
+// west (0), north (1), east (2), south (3). Every wall is a group whose local axes match the old single
+// wall: x runs left → right as seen by someone facing it, z points out of the wall into the room, y is up.
+// The entrance wall with the name and portrait is the outside of room 1's south wall, beside the door.
+// Every move is a walk.
 const ROOM_H = 4.6;
 const FOYER_H = 6;
 const WALL_T = 0.3;
@@ -19,6 +19,7 @@ const ROOM_WALL = '#d8c8ac';  // warm beige
 const LABEL_GAP = 0.16;
 const DOOR_W = 1.9;
 const DOOR_H = 2.9;
+const SIGN_W = 3.4;           // the thank-you note in the last room
 const CORNER = 0.9;           // bare wall kept free at each corner
 const DOOR_CLEAR = 0.6;       // bare wall either side of the doorway
 const TRACK_OFF = 1.7;        // track lights run this far out from the wall
@@ -61,20 +62,27 @@ function floorUV(geometry, span) {
   uv.needsUpdate = true;
 }
 
+// the wall (0 west, 1 north, 2 east, 3 south) of a room turned by `yaw` that faces world direction (dx, dz)
+function localWall(yaw, dx, dz) {
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const x = Math.round(c * dx - sn * dz), z = Math.round(sn * dx + c * dz);
+  return x < 0 ? 0 : z < 0 ? 1 : x > 0 ? 2 : 3;
+}
+
 const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onFootstep, onProgress, onStopsChanged }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged }) {
     this.container = container;
     this.data = data;
     this.lang = lang;
     this.lowPower = lowPower;
-    this.cb = { onStop, onFocus, onLabel, onFootstep, onProgress, onStopsChanged };
-    this.works = [];       // placed works, clockwise
-    this.walls = [];       // the room's four walls, clockwise from the west
-    this.anchors = [];     // foyer anchor + one per work
-    this.stops = [];       // anchors expanded for the current screen shape, plus the overview
+    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged };
+    this.works = [];       // placed works, in walking order
+    this.spaces = [];      // the rooms, each with its four walls
+    this.anchors = [];     // foyer, then per room its doorway view and works, then the thank-you note
+    this.stops = [];       // anchors expanded for the current screen shape
     this.exhibits = [];    // things that get a spotlight
     this.markers = [];     // floor points
     this.texts = [];       // redrawn on language change
@@ -84,7 +92,7 @@ export class Gallery {
     this.walkPhase = 0;
     this.lastStepCount = 0;
     this.parallax = { x: 0, y: 0 };
-    this.waypoints = [];   // e.g. the doorway, when a walk has to pass through it
+    this.path = [];        // doorways still to pass on the current walk
     this.markerFade = 0;
 
     this.initRenderer();
@@ -167,15 +175,17 @@ export class Gallery {
   }
 
   // ---------- walls ----------
-  makeWall(id, origin, yaw, length, reach) {
+  // a wall of a room (`space`), placed in the room's frame
+  makeWall(space, id, origin, yaw, length, reach) {
     const group = new THREE.Group();
     group.position.copy(origin);
     group.rotation.y = yaw;
-    this.scene.add(group);
+    (space ? space.group : this.scene).add(group);
     group.updateMatrixWorld(true);
-    const normal = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const wy = (space ? space.yaw : 0) + yaw;
+    const normal = new THREE.Vector3(Math.sin(wy), 0, Math.cos(wy));
     return {
-      id, group, yaw, length, normal,
+      id, group, yaw, length, normal, space,
       reach,          // how far back a visitor can stand from this wall
       works: [],
       toWorld: (x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)),
@@ -251,33 +261,65 @@ export class Gallery {
   }
 
   // ---------- layout ----------
+  // Rooms follow the content's room folders, laid out in a snake of columns two rooms tall
+  // (1 below to 2, right to 3, up to 4, right to 5 …). Every room is the same square, built in its own
+  // frame: you always come in through its south wall; the exit is the wall facing the next room.
+  // The foyer lies outside room 1, which you enter from the west.
   layout() {
     this.occluders = []; // walls: clicks and hovers stop at them (see firstHit)
-    const items = this.data.rooms.flatMap((room) => room.works.map((w) => this.measureWork(w, room)));
-    const { W, D, slots } = this.planRoom(items);
-    this.W = W; this.D = D;
+    this.spaces = [];
+    const rooms = this.data.rooms.filter((r) => r.works.length);
+    const n = rooms.length;
+    const cell = (k) => { const col = Math.floor(k / 2), r = k % 2; return { col, row: col % 2 === 0 ? r : 1 - r }; };
+    const plans = rooms.map((room, k) => {
+      const c = cell(k);
+      const prev = k > 0 ? cell(k - 1) : { col: c.col - 1, row: c.row };
+      const next = cell(k + 1);
+      const yaw = Math.atan2(prev.col - c.col, prev.row - c.row); // the entrance faces the way you came from
+      const exitWall = localWall(yaw, next.col - c.col, next.row - c.row);
+      const items = room.works.map((w) => this.measureWork(w, room));
+      return { room, k, c, yaw, exitWall, last: k === n - 1, ...this.planRoom(items, exitWall, k === n - 1) };
+    });
+    const S = Math.max(9, ...plans.map((p) => p.need));
+    this.S = S;
+    const P = S + 2 * WALL_T; // rooms stand back to back, their walls touching
+    this.gridCols = plans.length ? plans.at(-1).c.col + 1 : 1;
 
-    const west = this.makeWall('west', new THREE.Vector3(-W / 2, 0, D / 2), Math.PI / 2, D, W - 1.2);
-    const north = this.makeWall('north', new THREE.Vector3(-W / 2, 0, -D / 2), 0, W, D - 1.2);
-    const east = this.makeWall('east', new THREE.Vector3(W / 2, 0, -D / 2), -Math.PI / 2, D, W - 1.2);
-    const south = this.makeWall('south', new THREE.Vector3(W / 2, 0, D / 2), Math.PI, W, D - 1.2);
-    this.walls = [west, north, east, south];
-    this.walls.forEach((w, i) => { w.order = i; });
-    this.doorX0 = W / 2 - DOOR_W / 2;
-    this.doorX1 = W / 2 + DOOR_W / 2;
+    for (const p of plans) {
+      const group = new THREE.Group();
+      group.position.set(p.c.col * P, 0, p.c.row * P);
+      group.rotation.y = p.yaw;
+      this.scene.add(group);
+      group.updateMatrixWorld(true);
+      const space = {
+        index: p.k, room: p.room, group, yaw: p.yaw, exitWall: p.exitWall, last: p.last, doorW: p.doorW,
+        toWorld: (x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)),
+      };
+      const mk = (id, ox, oz, yaw) => this.makeWall(space, id, new THREE.Vector3(ox, 0, oz), yaw, S, S - 1.2);
+      space.walls = [
+        mk('west', -S / 2, S / 2, Math.PI / 2),
+        mk('north', -S / 2, -S / 2, 0),
+        mk('east', S / 2, -S / 2, -Math.PI / 2),
+        mk('south', S / 2, S / 2, Math.PI),
+      ];
+      space.walls.forEach((w, i) => { w.order = i; });
+      this.spaces.push(space);
+      this.anchors.push({ type: 'overview', space });
 
-    // works, spread evenly over their slot
-    for (const slot of slots) {
-      const wall = this.walls[slot.wall];
-      const used = slot.items.reduce((s, it) => s + it.bayW, 0);
-      const gap = slot.items.length ? (slot.x1 - slot.x0 - used) / slot.items.length : 0;
-      let x = slot.x0 + gap / 2;
-      for (const it of slot.items) {
-        this.placeWork(it, wall, x, it.bayW);
-        x += it.bayW + gap;
+      // works, spread evenly over their part of a wall, placed in walking order
+      for (const part of p.parts) {
+        const dw = p.doorW[part.wall];
+        const x0 = part.side === 'B' ? S / 2 + dw / 2 + DOOR_CLEAR : CORNER;
+        const x1 = part.side === 'A' ? S / 2 - dw / 2 - DOOR_CLEAR : S - CORNER;
+        const used = part.items.reduce((s, it) => s + it.bayW, 0);
+        const gap = part.items.length ? (x1 - x0 - used) / part.items.length : 0;
+        let x = x0 + gap / 2;
+        for (const it of part.items) { it.x = x; it.wallIdx = part.wall; x += it.bayW + gap; }
       }
+      for (const it of p.walk) this.placeWork(it, space.walls[it.wallIdx], it.x, it.bayW);
     }
 
+    this.buildSignoff();
     this.buildShell();
     this.buildFoyer();
   }
@@ -291,32 +333,44 @@ export class Gallery {
     return { work, room, frame, label, contentW, bayW };
   }
 
-  // Works go clockwise in folder order: the side walls share whatever is left after the back
-  // (north) wall gets three and the door (south) wall two, one each side of the door.
-  // The room is then sized so every wall fits its works.
-  planRoom(items) {
-    const n = items.length;
-    const nNorth = Math.min(3, n);
-    const nSouth = Math.min(2, n - nNorth);
-    const rest = n - nNorth - nSouth;
-    const nWest = Math.ceil(rest / 2);
-    const nEast = rest - nWest;
-    const take = (() => { let i = 0; return (k) => items.slice(i, (i += k)); })();
-    const west = take(nWest), north = take(nNorth), east = take(nEast), south = take(nSouth);
-    const southA = south.slice(0, Math.ceil(south.length / 2)), southB = south.slice(southA.length);
-    const len = (list) => list.reduce((s, it) => s + it.bayW, 0);
+  // How many works each wall of a room takes, and in what order they are walked past.
+  // A wall with a door (or, in the last room, the thank-you note) takes two, one each side;
+  // a back wall without a door takes three; the side walls share whatever is left.
+  // The walk goes round from the entrance so that the exit comes as late as possible.
+  planRoom(items, exitWall, last) {
+    const doorW = { 3: DOOR_W, [exitWall]: last ? SIGN_W : DOOR_W };
+    const isDoor = (i) => doorW[i] != null;
+    const counts = [0, 0, 0, 0];
+    let left = items.length;
+    const give = (i, k) => { const g = Math.min(k, left); counts[i] += g; left -= g; };
+    if (!isDoor(1)) give(1, 3);
+    give(3, 2);
+    give(exitWall, 2);
+    const sides = [0, 2].filter((i) => !isDoor(i));
+    const pool = sides.length ? sides : [0, 1, 2].filter((i) => !isDoor(i));
+    for (let j = 0; left > 0; j++) give(pool[j % pool.length], 1);
 
-    const doorSide = DOOR_W / 2 + DOOR_CLEAR + CORNER;
-    const W = Math.max(9, len(north) + 2 * CORNER, 2 * (Math.max(len(southA), len(southB)) + doorSide));
-    const D = Math.max(7, W * 0.65, len(west) + 2 * CORNER, len(east) + 2 * CORNER);
-    const slots = [
-      { wall: 0, x0: CORNER, x1: D - CORNER, items: west },
-      { wall: 1, x0: CORNER, x1: W - CORNER, items: north },
-      { wall: 2, x0: CORNER, x1: D - CORNER, items: east },
-      { wall: 3, x0: CORNER, x1: W / 2 - DOOR_W / 2 - DOOR_CLEAR, items: southA },
-      { wall: 3, x0: W / 2 + DOOR_W / 2 + DOOR_CLEAR, x1: W - CORNER, items: southB },
-    ];
-    return { W, D, slots };
+    // parts of walls, clockwise from just past the entrance door; slots in each run left to right
+    const split = (i) => { const a = Math.ceil(counts[i] / 2); return [{ wall: i, side: 'A', count: a }, { wall: i, side: 'B', count: counts[i] - a }]; };
+    const partsOf = (i) => (isDoor(i) ? split(i) : [{ wall: i, count: counts[i] }]);
+    const [southA, southB] = split(3);
+    const parts = [southB, ...partsOf(0), ...partsOf(1), ...partsOf(2), southA];
+    const slots = parts.flatMap((part) => Array.from({ length: part.count }, () => part));
+    if (exitWall === 0) slots.reverse(); // exit on the left: go round anticlockwise
+    parts.forEach((part) => { part.items = []; });
+    const walk = items.map((it, i) => { const part = slots[i]; part.items.push(it); return it; });
+    // walking anticlockwise meets each part's works right to left: keep them in x order on the wall
+    if (exitWall === 0) parts.forEach((part) => part.items.reverse());
+
+    const len = (list) => list.reduce((s, it) => s + it.bayW, 0);
+    let need = 0;
+    for (const i of [0, 1, 2, 3]) {
+      const ps = parts.filter((p) => p.wall === i);
+      need = Math.max(need, isDoor(i)
+        ? 2 * (Math.max(...ps.map((p) => len(p.items))) + doorW[i] / 2 + DOOR_CLEAR + CORNER)
+        : len(ps[0].items) + 2 * CORNER);
+    }
+    return { need, parts, walk, doorW };
   }
 
   placeWork(it, wall, x, bayW) {
@@ -349,86 +403,126 @@ export class Gallery {
     this.texts.push({ redraw: (l) => { label.redraw(l); placeLabel(); } });
 
     const entry = {
-      data: work, room, frame, label, px, cy, wall,
+      data: work, room, frame, label, px, cy, wall, space: wall.space,
       cx: x0 + contentW / 2, contentW,
       loaded: 'none',
     };
     entry.order = this.works.length;
     this.works.push(entry);
     wall.works.push(entry);
-    this.anchors.push({ type: 'work', work: entry, wall, cx: entry.cx, viewW: bayW * 0.98, viewH: frame.outerH + 1.25, lookY: cy - 0.06 });
+    this.anchors.push({ type: 'work', work: entry, wall, space: wall.space, cx: entry.cx, viewW: bayW * 0.98, viewH: frame.outerH + 1.25, lookY: cy - 0.06 });
     const size = Math.max(frame.outerW, frame.outerH);
     entry.exhibit = this.addExhibit(wall, px, cy, size, { work: entry, track: true });
     this.addPool(wall, px, cy, size, false, ROOM_H);
   }
 
-  // walls, doorway, floor, ceiling, tracks and floor points
+  // The thank-you note on the last room's far wall, where a door to the next room would be.
+  // Clicking the email address copies it.
+  buildSignoff() {
+    const space = this.spaces.at(-1);
+    if (!space) return;
+    const wall = space.walls[space.exitWall];
+    const cx = wall.length / 2;
+    const { about } = this.data;
+    this.addText(wall, (l) => [
+      { text: l === 'uk' ? 'Дякую, що завітали' : 'Thank you for visiting', family: SERIF, size: 0.27, weight: 500, color: '#24201c' },
+      { text: l === 'uk' ? 'Буду рада вашому листу' : 'I would love to hear from you', family: SERIF, size: 0.105, style: 'italic', color: '#5c544b', gap: 0.07 },
+    ], cx, 2.5, { width: SIGN_W, align: 'center' });
+    if (about.email) {
+      const email = this.addText(wall, (l) => [
+        { text: about.email, family: SANS, size: 0.1, weight: 500, color: '#2a2622' },
+        { text: (l === 'uk' ? 'натисніть, щоб скопіювати' : 'click to copy').toUpperCase(), family: SANS, size: 0.038, weight: 500, color: '#8a8176', tracking: 6, gap: 0.035 },
+      ], cx, 1.72, { width: SIGN_W, align: 'center' });
+      this.emailMesh = email.mesh;
+    }
+    const ex = this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
+    this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
+    this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0, exhibit: ex });
+  }
+
+  // a wall from x0 to x1 (local) up to height h, with a doorway of width dw in its middle
+  doorWall(wall, x0, x1, h, dw) {
+    const L = wall.length, d0 = L / 2 - dw / 2, d1 = L / 2 + dw / 2;
+    this.wallBox(wall, x0, d0, 0, h);
+    this.wallBox(wall, d1, x1, 0, h);
+    this.wallBox(wall, d0, d1, DOOR_H, h);
+    this.skirting(wall, Math.max(x0, 0), d0);
+    this.skirting(wall, d1, Math.min(x1, L));
+    // a dark casing round the opening
+    const casing = (w, ch, x, y) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, ch, 0.03), this.skirtingMat);
+      m.position.set(x, y, 0.015);
+      wall.group.add(m);
+    };
+    casing(0.07, DOOR_H + 0.07, d0 - 0.035, (DOOR_H + 0.07) / 2);
+    casing(0.07, DOOR_H + 0.07, d1 + 0.035, (DOOR_H + 0.07) / 2);
+    casing(dw + 0.14, 0.07, L / 2, DOOR_H + 0.035);
+  }
+
+  // walls, doorways, floor, ceilings, tracks and floor points
   buildShell() {
-    const { W, D } = this;
-    for (const wall of this.walls) {
-      const L = wall.length;
-      if (wall.id === 'south') {
-        // runs on past the room and up to the foyer height: outside, it is the entrance facade
-        this.wallBox(wall, -WALL_T - FACADE_EXT, this.doorX0, 0, FOYER_H);
-        this.wallBox(wall, this.doorX1, L + WALL_T + FACADE_EXT, 0, FOYER_H);
-        this.wallBox(wall, this.doorX0, this.doorX1, DOOR_H, FOYER_H);
-        this.skirting(wall, 0, this.doorX0);
-        this.skirting(wall, this.doorX1, L);
-        // a dark casing round the opening
-        const casing = (w, h, x, y) => {
-          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
-          m.position.set(x, y, 0.015);
-          wall.group.add(m);
-        };
-        casing(0.07, DOOR_H + 0.07, this.doorX0 - 0.035, (DOOR_H + 0.07) / 2);
-        casing(0.07, DOOR_H + 0.07, this.doorX1 + 0.035, (DOOR_H + 0.07) / 2);
-        casing(DOOR_W + 0.14, 0.07, W / 2, DOOR_H + 0.035);
-      } else {
-        // the south wall covers the south corners; a side wall stopping short of them leaves no
-        // end face flush with the entrance facade (that showed as a seam)
-        const x0 = wall.id === 'west' ? 0 : -WALL_T;
-        const x1 = wall.id === 'east' ? L : L + WALL_T;
-        this.wallBox(wall, x0, x1, 0, ROOM_H + 0.05);
-        this.skirting(wall, 0, L);
+    const S = this.S;
+    for (const space of this.spaces) {
+      const first = space.index === 0;
+      for (const wall of space.walls) {
+        const L = wall.length;
+        const h = ROOM_H + 0.05;
+        if (wall.order === 3) {
+          // the entrance wall covers both south corners. Room 1's runs on past the room to the left
+          // and up to the foyer height: outside, it is the entrance facade.
+          if (first) this.doorWall(wall, -WALL_T, L + WALL_T + FACADE_EXT, FOYER_H, DOOR_W);
+          else this.doorWall(wall, -WALL_T, L + WALL_T, h, DOOR_W);
+        } else {
+          // a side wall stopping short of the south corners leaves no end face flush with the facade
+          const x0 = wall.order === 0 ? 0 : -WALL_T;
+          const x1 = wall.order === 2 ? L : L + WALL_T;
+          if (wall.order === space.exitWall && !space.last) this.doorWall(wall, x0, x1, h, DOOR_W);
+          else { this.wallBox(wall, x0, x1, 0, h); this.skirting(wall, 0, L); }
+        }
+        // track along the wall, at the ceiling
+        const track = new THREE.Mesh(new THREE.BoxGeometry(Math.max(L - 2 * CORNER + 0.6, 0.5), 0.035, 0.035), this.trackMat);
+        track.position.set(L / 2, ROOM_H - 0.03, TRACK_OFF);
+        wall.group.add(track);
       }
-      // track along the wall, at the ceiling
-      const track = new THREE.Mesh(new THREE.BoxGeometry(Math.max(L - 2 * CORNER + 0.6, 0.5), 0.035, 0.035), this.trackMat);
-      track.position.set(L / 2, ROOM_H - 0.03, TRACK_OFF);
-      wall.group.add(track);
+      const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S + 0.4, S + 0.4), this.ceilingMat);
+      ceil.rotation.x = Math.PI / 2;
+      ceil.position.set(0, ROOM_H, 0);
+      space.group.add(ceil);
     }
 
-    // the entrance hall outside the door: a ceiling and three plain walls
-    const hallD = 12, hallW = W + 2 * (WALL_T + FACADE_EXT);
-    const z0 = D / 2 + WALL_T;
-    const hall = (w, h, d, x, y, z, mat) => {
-      const g = new THREE.BoxGeometry(w, h, d);
-      wallUV(g, 1.6);
-      const m = new THREE.Mesh(g, mat);
-      m.position.set(x, y, z);
-      m.receiveShadow = true;
-      this.scene.add(m);
-      this.occluders.push(m);
-    };
-    hall(hallW, 0.2, hallD, 0, FOYER_H + 0.1, z0 + hallD / 2, this.ceilingMat);
-    hall(hallW, FOYER_H, 0.3, 0, FOYER_H / 2, z0 + hallD + 0.15, this.wallMaterial());
-    hall(0.3, FOYER_H, hallD, -hallW / 2 - 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
-    hall(0.3, FOYER_H, hallD, hallW / 2 + 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
+    // the entrance hall outside room 1's door: a ceiling and three plain walls. It reaches from the
+    // facade's far (left) end to room 1's corner, so the next room along stays out of it.
+    const first = this.spaces[0];
+    if (first) {
+      const hallD = 12, xl = -(S / 2 + WALL_T + FACADE_EXT), xr = S / 2 + WALL_T;
+      const hallW = xr - xl, hx = (xl + xr) / 2;
+      const z0 = S / 2 + WALL_T;
+      const hall = (w, h, d, x, y, z, mat) => {
+        const g = new THREE.BoxGeometry(w, h, d);
+        wallUV(g, 1.6);
+        const m = new THREE.Mesh(g, mat);
+        m.position.set(x, y, z);
+        m.receiveShadow = true;
+        first.group.add(m);
+        this.occluders.push(m);
+      };
+      hall(hallW, 0.2, hallD, hx, FOYER_H + 0.1, z0 + hallD / 2, this.ceilingMat);
+      hall(hallW, FOYER_H, 0.3, hx, FOYER_H / 2, z0 + hallD + 0.15, this.wallMaterial());
+      hall(0.3, FOYER_H, hallD, xl - 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
+      hall(0.3, FOYER_H, hallD, xr + 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
+    }
 
-    // floor: one big sheet under the room and the foyer outside it
-    const fz0 = -D / 2 - 2, fz1 = D / 2 + 16;
-    const floorGeo = new THREE.PlaneGeometry(W + 30, fz1 - fz0);
+    // floor: one big sheet under every room and the hall
+    const P = S + 2 * WALL_T;
+    const fx0 = -P / 2 - 16, fx1 = (this.gridCols - 1) * P + P / 2 + 2;
+    const fz0 = -P / 2 - FACADE_EXT - 3, fz1 = P * 1.5 + 2;
+    const floorGeo = new THREE.PlaneGeometry(fx1 - fx0, fz1 - fz0);
     floorGeo.rotateX(-Math.PI / 2);
-    floorGeo.translate(0, 0, (fz0 + fz1) / 2);
+    floorGeo.translate((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2);
     floorUV(floorGeo, this.floorSpan);
     const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.receiveShadow = true;
     this.scene.add(floor);
-
-    // ceiling
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.4, D + 0.4), this.ceilingMat);
-    ceil.rotation.x = Math.PI / 2;
-    ceil.position.set(0, ROOM_H, 0);
-    this.scene.add(ceil);
 
     // track spotlights: one can per work, aimed at it
     const canGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.2, 20);
@@ -473,15 +567,17 @@ export class Gallery {
   // the entrance: name, tagline, signature, photo, as in version 1
   buildFoyer() {
     const { about } = this.data;
+    const S = this.S;
+    const first = this.spaces[0];
     const introW = 5.2;
-    // the entrance wall is the outside of the south wall, its right edge a little left of the door
+    // the entrance wall is the outside of room 1's south wall, its right edge a little left of the door
     const ox = -DOOR_W / 2 - 0.9 - introW;
-    const foyer = this.makeWall('foyer', new THREE.Vector3(ox, 0, this.D / 2 + WALL_T), 0, introW, 9);
+    const foyer = this.makeWall(first, 'foyer', new THREE.Vector3(ox, 0, S / 2 + WALL_T), 0, introW, 9);
+    foyer.space = null; // outside every room
     this.foyer = foyer;
-    const facadeEnd = this.W / 2 + WALL_T + FACADE_EXT;
     const doorL = -DOOR_W / 2 - ox, doorR = DOOR_W / 2 - ox; // the doorway, in this wall's coordinates
-    this.skirting(foyer, -facadeEnd - ox, doorL);
-    this.skirting(foyer, doorR, facadeEnd - ox);
+    this.skirting(foyer, -(S / 2 + WALL_T + FACADE_EXT) - ox, doorL);
+    this.skirting(foyer, doorR, S / 2 + WALL_T - ox);
     const casing = (w, h, x, y) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
       m.position.set(x, y, 0.015);
@@ -581,10 +677,21 @@ export class Gallery {
     }
   }
 
+  // which room a point is in: a space index, or -1 outside them all (the entrance)
+  regionOf(p) {
+    const half = this.S / 2 + WALL_T;
+    for (const s of this.spaces) {
+      const l = s.group.worldToLocal(p.clone());
+      if (Math.abs(l.x) <= half && Math.abs(l.z) <= half) return s.index;
+    }
+    return -1;
+  }
+
   updateSpots(dt) {
     const focus = this.camLook;
-    const outside = this.camPos.z > this.D / 2 + WALL_T;
-    const nearest = this.exhibits.filter((e) => (e.wall === this.foyer) === outside)
+    // only light what is in the room the visitor stands in: light doesn't pass through walls
+    const here = this.regionOf(this.camPos);
+    const nearest = this.exhibits.filter((e) => (e.wall.space ? e.wall.space.index : -1) === here)
       .sort((a, b) => a.pos.distanceToSquared(focus) - b.pos.distanceToSquared(focus))
       .slice(0, this.spots.length);
     const free = this.spots.filter((s) => !nearest.includes(s.userData.exhibit));
@@ -604,6 +711,7 @@ export class Gallery {
       this.renderer.shadowMap.needsUpdate = true;
     }
     for (const s of this.spots) {
+      if (!nearest.includes(s.userData.exhibit)) { s.userData.exhibit = null; s.userData.full = 0; }
       if (s.userData.level < 1) s.userData.level = Math.min(1, s.userData.level + dt / 0.5);
       s.intensity = s.userData.full * ease(s.userData.level);
     }
@@ -612,15 +720,16 @@ export class Gallery {
   // ---------- stops ----------
   get narrow() { return this.camera.aspect < 0.9; }
 
+  // in walking order: the entrance, then for every room its doorway view and its works, then the thank-you note
   buildStops() {
     const current = this.stops[this.index];
     this.stops = [];
     for (const a of this.anchors) {
       if (a.type === 'intro' && this.narrow && a.parts) a.parts.forEach((p, k) => this.stops.push({ ...a, ...p, anchor: a, part: k }));
       else this.stops.push({ ...a, anchor: a, part: 0 });
-      if (a.type === 'intro') this.stops.push({ type: 'overview', anchor: 'overview', part: 0 });
     }
-    this.overviewIndex = this.stops.findIndex((s) => s.type === 'overview');
+    this.spaces.forEach((s) => { s.stopIndex = this.stops.findIndex((st) => st.type === 'overview' && st.space === s); });
+    this.overviewIndex = this.spaces[0]?.stopIndex ?? 0;
     this.works.forEach((w) => { w.stopIndex = this.stops.findIndex((s) => s.work === w); });
     if (current) {
       const i = this.stops.findIndex((s) => s.anchor === current.anchor && s.part === Math.min(current.part, (s.anchor.parts?.length ?? 1) - 1));
@@ -652,11 +761,12 @@ export class Gallery {
   // where the camera stands and looks for a stop, in world space
   viewFor(stop) {
     if (stop.type === 'overview') {
-      const z = this.D / 2 + 0.25;
+      // in the room's doorway, looking in
+      const S = this.S;
       const px = this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
       return {
-        pos: new THREE.Vector3(px, 1.62 + py, z),
-        look: new THREE.Vector3(0, 1.3, -this.D / 2),
+        pos: stop.space.toWorld(px, 1.62 + py, S / 2 + 0.25),
+        look: stop.space.toWorld(0, 1.3, -S / 2),
         fov: this.overviewFov(),
       };
     }
@@ -687,18 +797,41 @@ export class Gallery {
   applyStop(jump) {
     const stop = this.stops[this.index];
     if (!stop) return;
-    if (jump) this.via = null;
-    this.target = this.via || this.viewFor(stop);
+    if (jump) this.path = [];
+    this.target = this.path[0] || this.viewFor(stop);
     if (jump) this.snap();
   }
 
   // ---------- moving ----------
-  // Every move is a walk. Between the entrance and a wall inside, the walk passes through the doorway.
-  inRoom(stop) { return stop && stop.type !== 'intro'; }
+  // Every move is a walk. Between rooms (and between the entrance and room 1) it passes through the doorways.
 
-  // works on the same or a neighbouring wall: a click there walks up close at once
+  // a point on a room's door axis: `out` metres into the room (negative: out through the wall)
+  doorPoint(space, wallIdx, out) {
+    const w = space.walls[wallIdx];
+    return w.toWorld(w.length / 2, 1.6, out);
+  }
+
+  // waypoints from one space to another (-1 = the entrance outside), door by door
+  route(from, to) {
+    const pts = [];
+    const sp = this.spaces;
+    if (to > from) {
+      for (let r = from; r < to; r++) {
+        if (r >= 0) pts.push(this.doorPoint(sp[r], sp[r].exitWall, 1.0));
+        pts.push(this.doorPoint(sp[r + 1], 3, -0.25));
+      }
+    } else {
+      for (let r = from; r > to; r--) {
+        pts.push(this.doorPoint(sp[r], 3, 1.0));
+        pts.push(r > 0 ? this.doorPoint(sp[r - 1], sp[r - 1].exitWall, 1.0) : this.doorPoint(sp[0], 3, -1.2));
+      }
+    }
+    return pts;
+  }
+
+  // works in the same room, on the same or a neighbouring wall: a click there walks up close at once
   nearby(from, to) {
-    if (!from || !to || from.type !== 'work' || to.type !== 'work') return false;
+    if (!from || !to || from.type !== 'work' || to.type !== 'work' || from.space !== to.space) return false;
     if (from.wall === to.wall) return true;
     const d = (to.wall.order - from.wall.order + 4) % 4;
     return d === 1 || d === 3;
@@ -706,27 +839,35 @@ export class Gallery {
 
   go(index, { jump = false, arrive = false } = {}) {
     const i = THREE.MathUtils.clamp(index, 0, this.stops.length - 1);
-    const from = this.stops[this.index];
     if (i !== this.index && this.focused) this.setFocus(false, false);
     const to = this.stops[i];
     this.index = i;
-    // entrance <-> a wall inside: walk to the doorway first
-    const throughDoor = !jump && from && from !== to && this.inRoom(from) !== this.inRoom(to)
-      && from.type !== 'overview' && to.type !== 'overview';
-    this.via = throughDoor ? this.viewFor(this.stops[this.overviewIndex]) : null;
+    this.path = [];
+    if (!jump) {
+      // from wherever the visitor is now (maybe mid-walk) to the room of the new stop
+      const end = this.viewFor(to).pos;
+      const pts = this.route(this.regionOf(this.camPos), to.space ? to.space.index : -1);
+      while (pts.length && pts.at(-1).distanceTo(end) < 0.4) pts.pop(); // e.g. the doorway view itself
+      // look ahead while walking: towards the next point of the walk
+      this.path = pts.map((pos, k) => {
+        const nextPos = pts[k + 1] || end;
+        const look = pos.clone().add(nextPos.clone().sub(pos).setY(0).setLength(3));
+        look.y = 1.45;
+        return { pos, look, fov: FOV };
+      });
+    }
     this.applyStop(jump);
     if (arrive) this.backOff(0.7);
     this.planSteps(to);
+    this.frameCount = 0; // re-aim the spotlights on the next frame
     this.cb.onStop?.(to, i);
   }
 
   // Fit whole strides to the walk ahead: about one step per STRIDE metres (at least one), spread evenly,
   // the first half a stride in. Neighbouring works on a wall are two steps apart.
   planSteps(stop) {
-    const end = this.viewFor(stop).pos;
-    let len;
-    if (this.via) len = this.camPos.distanceTo(this.via.pos) + this.via.pos.distanceTo(end);
-    else len = this.camPos.distanceTo(end);
+    let len = 0, at = this.camPos;
+    for (const p of [...this.path.map((w) => w.pos), this.viewFor(stop).pos]) { len += at.distanceTo(p); at = p; }
     len = Math.max(len, 0.01);
     const n = Math.max(1, Math.round(len / STRIDE));
     this.stride = len / n;
@@ -757,25 +898,18 @@ export class Gallery {
   }
 
   get stop() { return this.stops[this.index]; }
-  get mode() { const t = this.stop?.type; return t === 'work' ? 'wall' : t === 'overview' ? 'overview' : 'foyer'; }
+  get mode() { const t = this.stop?.type; return t === 'work' || t === 'signoff' ? 'wall' : t === 'overview' ? 'overview' : 'foyer'; }
 
-  next() {
-    const s = this.stop;
-    if (s.type === 'intro') return this.go(this.index + 1);
-    if (!this.works.length) return;
-    if (s.type === 'overview') return this.go(this.works[0].stopIndex);
-    this.go(this.works[(s.work.order + 1) % this.works.length].stopIndex);
+  // the walk is one line: entrance, room 1, room 2 … the thank-you note
+  next() { if (this.index < this.stops.length - 1) this.go(this.index + 1); }
+  prev() { if (this.index > 0) this.go(this.index - 1); }
+
+  // the doorway view of the room the visitor is in
+  toOverview() {
+    const s = this.stop?.space;
+    const i = s ? s.stopIndex : this.overviewIndex;
+    if (i !== this.index) this.go(i);
   }
-
-  prev() {
-    const s = this.stop;
-    if (s.type === 'intro') return this.go(this.index - 1);
-    if (s.type === 'overview') return this.go(this.overviewIndex - 1);
-    const n = this.works.length;
-    this.go(this.works[(s.work.order - 1 + n) % n].stopIndex);
-  }
-
-  toOverview() { if (this.index !== this.overviewIndex) this.go(this.overviewIndex); }
 
   setFocus(on, apply = true) {
     const stop = this.stop;
@@ -808,6 +942,11 @@ export class Gallery {
     return w && this.stop.work === w ? w : null;
   }
 
+  // the email address on the thank-you wall
+  pickEmail(clientX, clientY) {
+    return Boolean(this.emailMesh && this.mode !== 'foyer' && this.firstHit(clientX, clientY, [this.emailMesh], false));
+  }
+
   pick(clientX, clientY) {
     const hit = this.firstHit(clientX, clientY, this.works.map((w) => w.frame.group), true);
     if (!hit) return null;
@@ -834,9 +973,10 @@ export class Gallery {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.parallax.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.parallax.y = ((clientY - rect.top) / rect.height) * 2 - 1;
-    if (this.mode === 'overview' && !this.via) this.target = this.viewFor(this.stop);
+    if (this.mode === 'overview' && !this.path.length) this.target = this.viewFor(this.stop);
     const m = this.pickMarker(clientX, clientY);
     this.hoverMarker = m;
+    if (this.pickEmail(clientX, clientY)) return 'copy';
     if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
     if (this.mode === 'foyer') return 'default';
     if (this.labelHere(clientX, clientY)) return 'pointer';
@@ -844,6 +984,7 @@ export class Gallery {
   }
 
   click(clientX, clientY) {
+    if (this.pickEmail(clientX, clientY)) { this.cb.onCopyEmail?.(this.data.about.email); return; }
     if (this.mode === 'overview') {
       const m = this.pickMarker(clientX, clientY);
       const work = m ? m.userData.work : this.pick(clientX, clientY);
@@ -895,15 +1036,10 @@ export class Gallery {
   }
 
   updateLoading() {
-    // every work is visible from the doorway, so all get their preview; nearby ones the large image
+    // every work gets its preview; the ones either side of where the visitor stands, the large image
     const s = this.stop;
-    const n = this.works.length;
     for (const w of this.works) {
-      let near = false;
-      if (s?.type === 'work') {
-        const d = Math.abs(w.order - s.work.order);
-        near = Math.min(d, n - d) <= 1;
-      }
+      const near = s?.type === 'work' && Math.abs(w.order - s.work.order) <= 1;
       this.ensureLoaded(w, near ? 'large' : 'preview');
     }
   }
@@ -919,10 +1055,10 @@ export class Gallery {
   tick() {
     this.timer.update();
     const dt = Math.min(this.timer.getDelta(), 1 / 20);
-    // passing through the doorway on the way somewhere: once close, head on to the real target
-    if (this.via && this.camPos.distanceTo(this.via.pos) < 0.7) {
-      this.via = null;
-      this.target = this.viewFor(this.stop);
+    // passing a doorway on the way somewhere: once close, head on to the next point
+    if (this.path.length && this.camPos.distanceTo(this.path[0].pos) < 0.7) {
+      this.path.shift();
+      this.target = this.path[0] || this.viewFor(this.stop);
     }
     const t = this.target;
     // smoothing time: larger is slower (v2: 25% longer = 20% slower walk)
@@ -934,15 +1070,10 @@ export class Gallery {
     if (ahead.length() > MAX_SPEED * st) goal.copy(this.camPos).add(ahead.setLength(MAX_SPEED * st));
     for (const k of ['x', 'y', 'z']) this.camPos[k] = smoothDamp(this.camPos[k], goal[k], this.vel, `p${k}`, st, dt);
     // turn by angle, the short way round: walking round a corner turns the head with it
-    const aim = Gallery.aim(this.viewFor(this.stop));
-    // Walking in from the entrance wall, look through the doorway into the room as you go.
-    // Walking out, keep facing the room: you step back out through the door.
-    const doorZ = this.D / 2 + WALL_T;
-    const goingTo = this.via || t;
-    const enteringFromOutside = this.camPos.z > doorZ && goingTo.pos.z < doorZ && this.camPos.distanceTo(goingTo.pos) > 0.3;
-    const turnTo = enteringFromOutside
-      ? Gallery.aim({ pos: this.camPos, look: new THREE.Vector3(0, 1.45, this.D / 2 - 3) })
-      : this.via ? Gallery.aim(this.via) : aim;
+    // on the way through doorways, look ahead along the walk; then at what the stop looks at
+    const turnTo = this.path.length
+      ? Gallery.aim({ pos: this.camPos, look: this.path[0].look })
+      : Gallery.aim(this.viewFor(this.stop));
     const yawGoal = this.yaw + wrapAngle(turnTo.yaw - this.yaw);
     this.yaw = smoothDamp(this.yaw, yawGoal, this.vel, 'yaw', st * 0.9, dt);
     this.pitch = smoothDamp(this.pitch, turnTo.pitch, this.vel, 'pitch', st, dt);
@@ -961,6 +1092,9 @@ export class Gallery {
 
     this.camera.position.set(this.camPos.x, this.camPos.y + bob, this.camPos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    // The room environment has one bright panel; keep it behind the viewer so
+    // the polished floor never mirrors it as a white glare, whatever the room's direction.
+    this.scene.environmentRotation.set(0, this.yaw, 0);
     if (Math.abs(this.camera.fov - this.fov) > 1e-3) {
       this.camera.fov = this.fov;
       this.camera.updateProjectionMatrix();
@@ -982,8 +1116,9 @@ export class Gallery {
     const want = this.mode === 'overview' ? 1 : 0;
     this.markerFade += Math.sign(want - this.markerFade) * Math.min(Math.abs(want - this.markerFade), dt / 0.6);
     const time = performance.now() / 1000;
+    const here = this.stop?.space;
     for (const m of this.markers) {
-      m.visible = this.markerFade > 0.001;
+      m.visible = this.markerFade > 0.001 && m.userData.work.space === here;
       const hover = m === this.hoverMarker;
       const s = (hover ? 1.18 : 1) * (1 + Math.sin(time * 2 + m.position.x) * 0.03);
       m.scale.setScalar(s);

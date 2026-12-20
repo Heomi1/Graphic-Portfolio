@@ -81,6 +81,13 @@ body.at-wall .room-btn { display: inline-flex; }
   transition: opacity 0.8s; pointer-events: none; max-width: calc(100vw - 32px);
 }
 body.walked:not(.focused) .hint { opacity: 0; }
+.toast {
+  position: fixed; left: 50%; top: 66%; transform: translate(-50%, -50%); margin: 0; z-index: 4;
+  font-size: 14px; letter-spacing: 0.03em; color: var(--ink); background: rgba(20, 17, 14, 0.78);
+  padding: 10px 20px; border-radius: 999px; backdrop-filter: blur(6px); pointer-events: none;
+  opacity: 0; transition: opacity 0.35s;
+}
+.toast.show { opacity: 1; }
 
 /* the dark bars recede while looking closely at a work */
 body.focused .topbar, body.focused .bottombar { opacity: 0.25; transition: opacity 0.6s; }
@@ -292,7 +299,7 @@ body:not(.in-intro) .bottombar, body:not(.in-intro) .hint { transition: opacity 
   .place .room { display: none; }
   .place .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .dots { max-width: none; flex-wrap: nowrap; gap: 0; }
-  .dot { width: 16px; }
+  .dot { width: 12px; }
   .hint { bottom: calc(var(--pad) + 96px); font-size: 12px; }
 }
 @media (max-width: 420px) {

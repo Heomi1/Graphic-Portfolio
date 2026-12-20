@@ -1,0 +1,3 @@
+# Demo room: crops of the real works, to test several rooms. Delete this folder when real works arrive.
+title_en: Demo room 4
+title_uk: Демо-зала 4

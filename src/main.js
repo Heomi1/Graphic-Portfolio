@@ -71,6 +71,7 @@ function setHint() {
   const h = $('#hint');
   const mode = gallery?.mode;
   const key = gallery?.focused ? 'focusHint'
+    : gallery?.stop?.type === 'signoff' ? 'signoffHint'
     : mode === 'overview' ? 'overviewHint'
     : mode === 'wall' ? 'wallHint'
     : 'foyerHint';
@@ -109,8 +110,17 @@ function renderDots() {
 
 function stopName(stop) {
   if (stop.type === 'intro') return t('intro');
-  if (stop.type === 'overview') return t('roomView');
+  if (stop.type === 'overview') return stop.space.room.title ? `${t('roomView')}: ${stop.space.room.title[lang]}` : t('roomView');
+  if (stop.type === 'signoff') return t('thanks');
   return stop.work.data.title[lang];
+}
+
+// the address in the URL for a stop: a work's id, a room's id for its doorway view ('room' for room 1)
+function stopId(stop) {
+  if (stop.type === 'work') return stop.work.data.id;
+  if (stop.type === 'overview') return stop.space.index === 0 ? 'room' : stop.space.room.id;
+  if (stop.type === 'signoff') return 'thanks';
+  return '';
 }
 
 function renderProgress(stop, i) {
@@ -118,11 +128,13 @@ function renderProgress(stop, i) {
   const room = stop.type === 'work' ? stop.work.room : null;
   $('#place').innerHTML = stop.type === 'work'
     ? `${room?.title ? `<span class="room">${esc(room.title[lang])}</span>` : ''}<span class="title">${esc(stop.work.data.title[lang])}${stop.work.data.year ? `, ${esc(stop.work.data.year)}` : ''}</span><span class="count">${workIdx + 1} / ${allWorks.length}</span>`
-    : `<span class="count">${esc(stopName(stop))}</span>`;
+    : stop.type === 'overview'
+      ? `${stop.space.room.title ? `<span class="room">${esc(stop.space.room.title[lang])}</span>` : ''}<span class="count">${esc(t('roomView'))}</span>`
+      : `<span class="count">${esc(stopName(stop))}</span>`;
   [...$('#dots').children].forEach((d, k) => d.setAttribute('aria-current', String(k === i)));
   [...$('#dots').children].forEach((d, k) => d.setAttribute('aria-label', stopName(gallery.stops[k])));
   $('#prev').disabled = i === 0;
-  $('#next').disabled = !gallery.works.length; // the walk round the walls loops
+  $('#next').disabled = i === gallery.stops.length - 1; // the walk ends at the thank-you note
 }
 
 // a click / tap on a work's wall label, when standing at it, shows the label as a large on-screen card
@@ -139,6 +151,25 @@ function renderCaption(work) {
     ${work.description[lang] ? `<p>${esc(work.description[lang])}</p>` : ''}`;
 }
 $('#caption').addEventListener('click', () => renderCaption(null));
+
+// the thank-you wall's email address: copy it, and say so
+let toastTimer = null;
+async function copyEmail(email) {
+  try {
+    await navigator.clipboard.writeText(email);
+  } catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: email });
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  const el = $('#toast');
+  el.textContent = t('copied');
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
 
 let hintTimer = null;
 let hintUntil = 0; // a hint for a newly reached place stays at least this long
@@ -248,9 +279,11 @@ async function boot() {
       renderProgress(stop, i);
       $('#live').textContent = stopName(stop);
       setMode();
+      setHint();
+      if (stop.type === 'signoff') { document.body.classList.remove('walked'); hintUntil = performance.now() + 5000; hideHintSoon(); }
       if (captionWork && stop.work?.data !== captionWork) renderCaption(null);
       if (intro?.active) return; // keep the address clean while the opening card is up
-      const id = stop.type === 'work' ? stop.work.data.id : stop.type === 'overview' ? 'room' : '';
+      const id = stopId(stop);
       history.replaceState(null, '', id ? `#/${id}` : location.pathname);
     },
     onFocus: (on, stop) => {
@@ -258,6 +291,7 @@ async function boot() {
       setHint();
     },
     onLabel: (work) => renderCaption(captionWork === work ? null : work),
+    onCopyEmail: copyEmail,
     onFootstep: (s) => sound.footstep(s),
     onStopsChanged: () => { if (gallery) { renderDots(); renderProgress(gallery.stops[gallery.index], gallery.index); } },
   });
@@ -265,9 +299,8 @@ async function boot() {
   window.__intro = intro;
   renderDots();
 
-  // deep link: #/room/work
-  const startIndex = hash === 'room' ? gallery.overviewIndex
-    : hash ? gallery.stops.findIndex((s) => s.type === 'work' && s.work.data.id === hash) : 0;
+  // deep link: #/room, #/<room id>, #/<room id>/<work>, #/thanks
+  const startIndex = hash ? gallery.stops.findIndex((s) => stopId(s) === hash) : 0;
   gallery.go(Math.max(startIndex, 0), { jump: true });
   renderProgress(gallery.stops[gallery.index], gallery.index);
 

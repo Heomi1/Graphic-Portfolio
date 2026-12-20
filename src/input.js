@@ -93,7 +93,7 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { e.preventDefault(); step(1); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === 'Home') { onActivity?.(); gallery.go(0); }
-    else if (k === 'End') { onActivity?.(); const last = gallery.works.at(-1); if (last) gallery.go(last.stopIndex); }
+    else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
     else if (k === 'Enter') { onActivity?.(); gallery.setFocus(!gallery.focused); }
     // Esc: step back from a close look first, then go to the room view
     else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.setFocus(false); else if (gallery.mode === 'wall') gallery.toOverview(); }

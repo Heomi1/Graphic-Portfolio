@@ -81,16 +81,34 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
 - Two more real works from Drive: "02 - Sheep" (oil) and "03 - Red Flower" (watercolour). The artist
   put both photos inside the "01 - The First Picture" Drive folder without info docs, so their
   `info.txt` (title, medium, size, frame, description) are placeholders to replace.
-- `window.__gallery` now also has `mode` ('foyer' | 'overview' | 'wall'), `toOverview()`, `walls`.
+- Walls block clicks: a click on a painting seen through a wall does nothing.
+- Several rooms (owner's sketch: a snake, 1 → 2 below → 3 right → 4 up → 5 right …). Decisions:
+  - each room folder in `content/gallery/` is a room; loose works are room 1. For testing, three demo
+    rooms (`91`–`93`) reuse crops of existing works; delete them when real works arrive;
+  - all rooms are the same square size (fits the fullest room) and share walls back to back; doorways
+    sit in the middle of the walls; each room keeps the 3 / 2 rule, counted from its own entrance;
+  - the walk is linear, no loop: foyer → room 1 doorway view → its works → room 2 doorway view → … →
+    thank-you wall. Walks between far stops are routed through the doorways (`route` in `scene.js`), so
+    jumping from the last room to the start walks back through every room;
+  - only the camera's current room gets real spotlights and floor points;
+  - accent wall colours #E9E5EE and #F6F4F8 are tried as `wall:` panels behind a few demo works (the
+    owner chose accent panels, not whole walls);
+  - the last room's exit wall carries the sign-off: "Thank you for visiting" plus the email from
+    `about.txt`; clicking the email copies it and a toast says so.
+- The scene's reflection environment turns with the camera, so the polished floor never mirrors its
+  bright panel as a white glare, whichever way a room faces.
+- `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,
+  `spaces` (rooms, each with `walls`), `regionOf(pos)`.
 
 ## Open items / v2 candidates
 
 - Automatic Drive → site sync (choose: folder shared by link + Google API key, or a service account;
   run on a Vercel schedule or a "rebuild" button) instead of copying by hand.
 - Owner's feedback on v1 (pending, the starting point of the v2 session).
-- Ideas raised but postponed: Street-View-style hops between views / rooms like references 2–3,
-  freestanding partition walls, ceiling and track lights, benches, wall textures or background
+- Ideas raised but postponed: freestanding partition walls, benches, wall textures or background
   photos per work, footsteps polish.
+- Long walks: jumping far (Home from the last room) walks through every room; a fade or faster walk
+  for long jumps may be wanted.
 - Real artist photo, signature, bio and contact links.
 - Larger scans of the works (3000–4000 px on the long side).
 
