@@ -67,10 +67,23 @@ function renderStatic() {
   setHint();
 }
 
+// a long jump between rooms: fade to dark, move while dark, fade back in
+let fadeTimer = 0;
+function fadeThrough(move) {
+  const el = $('#fade');
+  el.classList.add('show');
+  clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => {
+    move();
+    // give the new view a couple of frames to render before lifting the dark
+    fadeTimer = setTimeout(() => el.classList.remove('show'), 160);
+  }, 520);
+}
+
 function setHint() {
   const h = $('#hint');
   const mode = gallery?.mode;
-  const key = gallery?.focused ? 'focusHint'
+  const key = gallery?.zoom === 2 ? 'closeHint' : gallery?.focused ? 'focusHint'
     : gallery?.stop?.type === 'signoff' ? 'signoffHint'
     : mode === 'overview' ? 'overviewHint'
     : mode === 'wall' ? 'wallHint'
@@ -286,6 +299,7 @@ async function boot() {
       const id = stopId(stop);
       history.replaceState(null, '', id ? `#/${id}` : location.pathname);
     },
+    onFade: fadeThrough,
     onFocus: (on, stop) => {
       document.body.classList.toggle('focused', on);
       setHint();

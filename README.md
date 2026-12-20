@@ -12,8 +12,10 @@ wall. From a room's doorway, points on the floor (one in front of every work) ca
 there, like Street View; clicking a painting does the same. Scroll / swipe / arrow keys walk from work
 to work, turn round the corners, and go through the doorway into the next room. The walk is linear
 (foyer → room 1 → … → last room) and ends at a thank-you wall in the last room, where clicking the
-email address copies it. Esc (or the **Room view** button) steps back from a close look, then returns
-to the current room's doorway view.
+email address copies it. A click on a work walks up to it (the work and its label); a second click
+goes closer still, until the painting fills the screen. Esc, scroll or a click steps back one level at a
+time, then Esc (or the **Room view** button) returns to the current room's doorway view. A jump across
+two or more rooms (Home, the dots, a deep link) fades to dark instead of walking through every room.
 Ukrainian and English, switchable at any time.
 
 Built with [Vite](https://vite.dev) and [three.js](https://threejs.org). Textures (plaster, oak floor,

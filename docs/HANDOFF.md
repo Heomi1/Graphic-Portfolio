@@ -95,6 +95,11 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
     owner chose accent panels, not whole walls);
   - the last room's exit wall carries the sign-off: "Thank you for visiting" plus the email from
     `about.txt`; clicking the email copies it and a toast says so.
+- Long jumps (two or more rooms apart) fade to dark, move, and fade back in (`onFade` in `scene.js`,
+  `fadeThrough` in `main.js`); moves to the same or the next room still walk.
+- Two close-up levels (`zoom` 0 / 1 / 2 in `scene.js`): the first click walks up to the work and its
+  label, a second click brings the framed painting to fill the view. Each Esc / scroll / click steps
+  back one level; Enter steps in.
 - The scene's reflection environment turns with the camera, so the polished floor never mirrors its
   bright panel as a white glare, whichever way a room faces.
 - `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,
@@ -107,8 +112,7 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
 - Owner's feedback on v1 (pending, the starting point of the v2 session).
 - Ideas raised but postponed: freestanding partition walls, benches, wall textures or background
   photos per work, footsteps polish.
-- Long walks: jumping far (Home from the last room) walks through every room; a fade or faster walk
-  for long jumps may be wanted.
+
 - Real artist photo, signature, bio and contact links.
 - Larger scans of the works (3000–4000 px on the long side).
 

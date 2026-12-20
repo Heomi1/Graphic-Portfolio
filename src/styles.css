@@ -89,6 +89,10 @@ body.walked:not(.focused) .hint { opacity: 0; }
 }
 .toast.show { opacity: 1; }
 
+/* dark veil for long jumps between rooms */
+.fade { position: fixed; inset: 0; z-index: 1; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.5s ease; }
+.fade.show { opacity: 1; }
+
 /* the dark bars recede while looking closely at a work */
 body.focused .topbar, body.focused .bottombar { opacity: 0.25; transition: opacity 0.6s; }
 body.focused .topbar:hover, body.focused .bottombar:hover { opacity: 1; }

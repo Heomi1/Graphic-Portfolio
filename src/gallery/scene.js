@@ -73,12 +73,12 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade }) {
     this.container = container;
     this.data = data;
     this.lang = lang;
     this.lowPower = lowPower;
-    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged };
+    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade };
     this.works = [];       // placed works, in walking order
     this.spaces = [];      // the rooms, each with its four walls
     this.anchors = [];     // foyer, then per room its doorway view and works, then the thank-you note
@@ -88,6 +88,8 @@ export class Gallery {
     this.texts = [];       // redrawn on language change
     this.index = 0;
     this.focused = false;
+    this.zoom = 0; // 0 standing back, 1 close (work + label), 2 closer (the painting fills the view)
+    this.fadeToken = null;
     this.vel = {};
     this.walkPhase = 0;
     this.lastStepCount = 0;
@@ -772,7 +774,13 @@ export class Gallery {
     }
     const wall = stop.wall;
     let v;
-    if (this.focused && stop.type === 'work') {
+    if (this.zoom === 2 && stop.type === 'work') {
+      // closer still: the framed painting alone fills the view
+      const e = stop.work;
+      const m = this.narrow ? 1.04 : 1.1;
+      const d = Math.max(this.distanceFor(e.frame.outerW * m, e.frame.outerH * m) + e.frame.depth, 0.35);
+      v = { x: e.px, y: e.cy, d, lookY: e.cy };
+    } else if (this.focused && stop.type === 'work') {
       const e = stop.work;
       // the painting with its label beside it, on phones too (tap the label to read it on screen)
       const h = Math.max(e.frame.outerH, e.label.heightM) + 0.22;
@@ -796,7 +804,7 @@ export class Gallery {
 
   applyStop(jump) {
     const stop = this.stops[this.index];
-    if (!stop) return;
+    if (!stop || (this.fadeToken && !jump)) return; // hold still while fading to dark
     if (jump) this.path = [];
     this.target = this.path[0] || this.viewFor(stop);
     if (jump) this.snap();
@@ -843,10 +851,28 @@ export class Gallery {
     const to = this.stops[i];
     this.index = i;
     this.path = [];
+    this.fadeToken = null;
+    const from = this.regionOf(this.camPos), toRegion = to.space ? to.space.index : -1;
+    if (!jump && Math.abs(toRegion - from) >= 2 && this.cb.onFade) {
+      // a long way (through other rooms): fade to dark, move there, fade back in
+      const token = (this.fadeToken = {});
+      this.target = { pos: this.camPos.clone(), look: this.camLook.clone(), fov: this.fov };
+      this.cb.onFade(() => {
+        if (this.fadeToken !== token) return false;
+        this.fadeToken = null;
+        this.applyStop(true);
+        this.backOff(0.7);
+        this.planSteps(to);
+        this.frameCount = 0;
+        return true;
+      });
+      this.cb.onStop?.(to, i);
+      return;
+    }
     if (!jump) {
       // from wherever the visitor is now (maybe mid-walk) to the room of the new stop
       const end = this.viewFor(to).pos;
-      const pts = this.route(this.regionOf(this.camPos), to.space ? to.space.index : -1);
+      const pts = this.route(from, toRegion);
       while (pts.length && pts.at(-1).distanceTo(end) < 0.4) pts.pop(); // e.g. the doorway view itself
       // look ahead while walking: towards the next point of the walk
       this.path = pts.map((pos, k) => {
@@ -911,15 +937,22 @@ export class Gallery {
     if (i !== this.index) this.go(i);
   }
 
-  setFocus(on, apply = true) {
+  setFocus(on, apply = true) { this.setZoom(on ? 1 : 0, apply); }
+
+  // 0 standing back, 1 close, 2 closer; each Esc / scroll steps back one level
+  setZoom(level, apply = true) {
     const stop = this.stop;
-    on = on && stop.type === 'work';
-    if (on === this.focused) return;
-    this.focused = on;
-    if (on) this.ensureLoaded(stop.work, 'large');
-    if (apply) this.applyStop(false);
-    this.cb.onFocus?.(on, stop);
+    level = stop.type === 'work' ? THREE.MathUtils.clamp(level, 0, 2) : 0;
+    if (level === this.zoom) return;
+    this.zoom = level;
+    this.focused = level > 0;
+    if (level) this.ensureLoaded(stop.work, 'large');
+    if (apply && !this.fadeToken) this.applyStop(false);
+    this.cb.onFocus?.(this.focused, stop, level);
   }
+
+  zoomIn() { this.setZoom(this.zoom + 1); }
+  stepBack() { this.setZoom(this.zoom - 1); }
 
   // ---------- pointer ----------
   ray(clientX, clientY) {
@@ -973,14 +1006,16 @@ export class Gallery {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.parallax.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.parallax.y = ((clientY - rect.top) / rect.height) * 2 - 1;
-    if (this.mode === 'overview' && !this.path.length) this.target = this.viewFor(this.stop);
+    if (this.mode === 'overview' && !this.path.length && !this.fadeToken) this.target = this.viewFor(this.stop);
     const m = this.pickMarker(clientX, clientY);
     this.hoverMarker = m;
     if (this.pickEmail(clientX, clientY)) return 'copy';
     if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
     if (this.mode === 'foyer') return 'default';
     if (this.labelHere(clientX, clientY)) return 'pointer';
-    return this.pick(clientX, clientY) ? (this.focused ? 'zoom-out' : 'zoom-in') : (this.focused ? 'zoom-out' : 'default');
+    const w = this.pick(clientX, clientY);
+    if (w) return this.focused && w === this.stop.work ? (this.zoom === 1 ? 'zoom-in' : 'zoom-out') : 'zoom-in';
+    return this.focused ? 'zoom-out' : 'default';
   }
 
   click(clientX, clientY) {
@@ -994,8 +1029,9 @@ export class Gallery {
     const labelled = this.labelHere(clientX, clientY);
     if (labelled) { this.cb.onLabel?.(labelled.data); return; }
     const work = this.pick(clientX, clientY) || this.pickLabel(clientX, clientY);
-    if (!work) { if (this.focused) this.setFocus(false); return; }
-    if (this.focused && this.stop.work === work) { this.setFocus(false); return; }
+    if (!work) { if (this.focused) this.stepBack(); return; }
+    // the work itself: closer, then closer still; a click on it at the closest steps back
+    if (this.focused && this.stop.work === work) { this.setZoom(this.zoom === 1 ? 2 : 1); return; }
     if (this.index !== work.stopIndex) {
       const far = !this.nearby(this.stop, this.stops[work.stopIndex]);
       this.go(work.stopIndex);
@@ -1073,7 +1109,7 @@ export class Gallery {
     // on the way through doorways, look ahead along the walk; then at what the stop looks at
     const turnTo = this.path.length
       ? Gallery.aim({ pos: this.camPos, look: this.path[0].look })
-      : Gallery.aim(this.viewFor(this.stop));
+      : Gallery.aim(this.fadeToken ? t : this.viewFor(this.stop));
     const yawGoal = this.yaw + wrapAngle(turnTo.yaw - this.yaw);
     this.yaw = smoothDamp(this.yaw, yawGoal, this.vel, 'yaw', st * 0.9, dt);
     this.pitch = smoothDamp(this.pitch, turnTo.pitch, this.vel, 'pitch', st, dt);

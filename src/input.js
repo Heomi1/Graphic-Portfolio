@@ -13,7 +13,7 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
 
   const step = (dir) => {
     onActivity?.();
-    if (gallery.focused) { gallery.setFocus(false); return; }
+    if (gallery.focused) { gallery.stepBack(); return; }
     if (dir > 0) gallery.next(); else gallery.prev();
   };
 
@@ -94,8 +94,8 @@ export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === 'Home') { onActivity?.(); gallery.go(0); }
     else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
-    else if (k === 'Enter') { onActivity?.(); gallery.setFocus(!gallery.focused); }
-    // Esc: step back from a close look first, then go to the room view
-    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.setFocus(false); else if (gallery.mode === 'wall') gallery.toOverview(); }
+    else if (k === 'Enter') { onActivity?.(); if (gallery.zoom < 2) gallery.zoomIn(); else gallery.setFocus(false); }
+    // Esc: step back one level from a close look first, then go to the room view
+    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.stepBack(); else if (gallery.mode === 'wall') gallery.toOverview(); }
   });
 }
