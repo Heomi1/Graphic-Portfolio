@@ -191,6 +191,7 @@ export class Gallery {
     const m = new THREE.Mesh(geo, this.wallMaterial(color));
     m.receiveShadow = true;
     wall.group.add(m);
+    this.occluders.push(m);
   }
 
   skirting(wall, x0, x1) {
@@ -251,6 +252,7 @@ export class Gallery {
 
   // ---------- layout ----------
   layout() {
+    this.occluders = []; // walls: clicks and hovers stop at them (see firstHit)
     const items = this.data.rooms.flatMap((room) => room.works.map((w) => this.measureWork(w, room)));
     const { W, D, slots } = this.planRoom(items);
     this.W = W; this.D = D;
@@ -405,6 +407,7 @@ export class Gallery {
       m.position.set(x, y, z);
       m.receiveShadow = true;
       this.scene.add(m);
+      this.occluders.push(m);
     };
     hall(hallW, 0.2, hallD, 0, FOYER_H + 0.1, z0 + hallD / 2, this.ceilingMat);
     hall(hallW, FOYER_H, 0.3, 0, FOYER_H / 2, z0 + hallD + 0.15, this.wallMaterial());
@@ -795,8 +798,8 @@ export class Gallery {
 
   // the wall label under the pointer, as the work it belongs to
   pickLabel(clientX, clientY) {
-    const hits = this.ray(clientX, clientY).intersectObjects(this.works.map((w) => w.label.mesh), false);
-    return hits.length ? this.works.find((w) => w.label.mesh === hits[0].object) : null;
+    const hit = this.firstHit(clientX, clientY, this.works.map((w) => w.label.mesh), false);
+    return hit ? this.works.find((w) => w.label.mesh === hit.object) : null;
   }
 
   // a label can be opened when the visitor stands at its work
@@ -806,17 +809,25 @@ export class Gallery {
   }
 
   pick(clientX, clientY) {
-    const hits = this.ray(clientX, clientY).intersectObjects(this.works.map((w) => w.frame.group), true);
-    if (!hits.length) return null;
-    let o = hits[0].object;
+    const hit = this.firstHit(clientX, clientY, this.works.map((w) => w.frame.group), true);
+    if (!hit) return null;
+    let o = hit.object;
     while (o && o.userData.workIndex === undefined) o = o.parent;
     return o ? this.works[o.userData.workIndex] : null;
   }
 
+  // the nearest of `targets` under the pointer, unless a wall is in front of it
+  firstHit(clientX, clientY, targets, recursive) {
+    const ray = this.ray(clientX, clientY);
+    const hits = ray.intersectObjects(targets, recursive);
+    if (!hits.length) return null;
+    const wall = ray.intersectObjects(this.occluders, false)[0];
+    return wall && wall.distance < hits[0].distance - 0.01 ? null : hits[0];
+  }
+
   pickMarker(clientX, clientY) {
     if (this.mode !== 'overview') return null;
-    const hits = this.ray(clientX, clientY).intersectObjects(this.markers.filter((m) => m.visible), false);
-    return hits.length ? hits[0].object : null;
+    return this.firstHit(clientX, clientY, this.markers.filter((m) => m.visible), false)?.object ?? null;
   }
 
   pointerMove(clientX, clientY) {
