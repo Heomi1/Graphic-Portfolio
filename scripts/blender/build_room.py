@@ -821,7 +821,7 @@ def main():
     if (mp := tx('plaster')).get('color'):
         mats['wall'] = mat_scanned('PlasterScan', mp, 3.0, 'box', tint=hex_lin(ROOM_WALL), rough_scale=1.0, normal_strength=0.6)
     if (mp := tx('wood')).get('color'):
-        mats['floor'] = mat_scanned('ParquetScan', mp, 1.83, 'uv', plank=True, rough_scale=0.8, coat=0.3, coat_rough=0.15, rotate=True, finish=(0.55, 0.42, 0.34, 1))
+        mats['floor'] = mat_scanned('ParquetScan', mp, 1.83, 'uv', plank=True, rough_scale=0.85, coat=0.22, coat_rough=0.22, rotate=True, finish=(0.55, 0.42, 0.34, 1))
         mats['oak'] = mat_scanned('OakScan', mp, 1.83, 'box', rough_scale=1.0, coat=0.1, finish=(0.85, 0.75, 0.62, 1))
     if (mp := tx('stone')).get('color'):
         mats['stone'] = mat_scanned('StoneScan', mp, 4.5, 'box', rough_scale=0.8)
