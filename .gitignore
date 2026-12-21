@@ -5,3 +5,4 @@ src/generated/
 .vercel
 .env*
 assets-src/
+__pycache__/
