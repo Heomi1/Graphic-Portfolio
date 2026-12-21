@@ -235,3 +235,31 @@ renders, not yet in the site.
   roughness 0.1 → 0.22, wood roughness ×0.7 → ×0.85). Reflections are a soft sheen, no mirror
   images. (A middle setting, coat 0.3 / 0.15, was tried and found still too glossy.)
   Before/after: `docs/renders/a4-floor/`.
+
+### A5: baked lighting (done for room 1, December 2026)
+
+- `build_room.py --bake DIR` builds the room as for a render, then (`scripts/blender/bake_room.py`):
+  - removes what the site keeps live: the works, their labels and framing spots (whole fittings: a
+    lens left floating in a washer's beam cast a large false shadow);
+  - bakes white light (the renders' white balance leaves the 3000 K lamps near neutral, and a
+    browser has no white balance), so the browser shows the same balance;
+  - joins the main room's shell (walls with doorways, ceiling, skirting, cornice, picture rail,
+    architraves, sills) with a floor plane standing in for the planks; deletes faces no visitor
+    sees (wall outsides and tops, the ceiling's upper side); cuts the mouldings at the corners so
+    they unwrap as straight strips; unwraps and packs a lightmap UV;
+  - bakes the wall-washers' light and all its bounces (the rooms beyond the doorways included) as
+    diffuse irradiance, 2048 × 2048, 256 samples (about 40 minutes), then filters it inside the UV
+    islands;
+  - writes `shell.glb` (three.js axes; UV0 world-scale box mapping in metres for surface textures,
+    UV1 the lightmap; plain materials named `gl_<material>`) and `lightmap.exr` (half float, ZIP).
+- The main room's walls are now one solid, two walls thick all round (rooms stand back to back),
+  with the doorways cut through (`solid_walls`): overlapping boxes left hidden faces that drew dark
+  lines in the bake where the pieces met.
+- Baked for room 1 (doorways south and east): `assets/baked/room1/`. Another room shape is the
+  same command with that room's layout file.
+- In three.js (`scripts/blender/preview.html`, not part of the site): `lightMap` on channel 1,
+  `flipY = true`, `lightMapIntensity = π` (three divides diffuse light by π, Cycles' bake does not),
+  `NeutralToneMapping` (the same curve as Blender's Khronos PBR Neutral) at exposure 2^0.2.
+  The site's own plaster and parquet textures go on UV0; the works hang over it with one real-time
+  spotlight each. Run `npx vite` and open `/scripts/blender/preview.html?view=overview`.
+- Comparison of the browser preview with the Blender renders: `docs/renders/a5/`.

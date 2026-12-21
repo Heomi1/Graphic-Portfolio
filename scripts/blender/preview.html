@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Baked room preview</title>
+  <style>html, body { margin: 0; height: 100%; background: #1a1714; overflow: hidden; } canvas { display: block; }</style>
+</head>
+<body>
+  <!--
+    Stage A5 check: the room shell baked in Blender (scripts/blender/bake_room.py), shown in three.js
+    the way the site would show it. Not part of the site. Run `npx vite` in the repository and open
+    /scripts/blender/preview.html?view=overview (views come from the layout file's cameras).
+    Query: glb, lm (lightmap .exr), layout, view, spot (spotlight candela), lmi (lightmap intensity).
+  -->
+  <script type="module" src="./preview.js"></script>
+</body>
+</html>

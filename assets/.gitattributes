@@ -1,0 +1,3 @@
+# Lightmap EXRs are large binaries; keep them, but out of diffs
+*.exr binary
+*.glb binary

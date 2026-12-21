@@ -1,0 +1,230 @@
+"""Stage A5: bake the room shell's lighting into a lightmap and export it for the browser.
+
+Called from build_room.py with --bake DIR, after the room is built. What is baked:
+  - the main room's shell: walls (with their doorways), ceiling, skirting, cornice, picture rail,
+    architraves, door sills, and a floor plane standing in for the planks;
+  - the light from the wall-washers and everything it bounces off (the rooms beyond the doorways
+    included), as diffuse irradiance: the browser multiplies it by each surface's own colour.
+What is not: the works, their labels and their framing spots. Those depend on what hangs where, so
+the site keeps them live (real-time spotlights over the baked room).
+
+Writes DIR/shell.glb (three.js axes; UV0 world-scale box mapping for surface textures, UV1 the
+lightmap) and DIR/lightmap.exr (linear, half float, ZIP).
+"""
+import math
+import os
+
+import bpy  # noqa: F401  (first: makes bmesh and mathutils importable)
+import bmesh
+import numpy as np
+
+SHELL_PREFIXES = ('wall', 'skirting', 'cornice', 'picture_rail', 'architrave', 'threshold')
+
+
+def _select_only(objs, active):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = active
+
+
+def _drop_dynamic():
+    """remove what the site keeps live: the works, their labels, their framing spots"""
+    for ob in list(bpy.data.objects):
+        n = ob.name
+        if n.startswith(('work', 'label', 'spotcan')) or (ob.type == 'LIGHT' and n.startswith('spot')):
+            bpy.data.objects.remove(ob, do_unlink=True)
+
+
+def _neutral_lights():
+    """bake white light: the renders' white balance (2800 K against 3000 K lamps) leaves the lamps
+    near neutral, so a neutral bake reads the same in a browser that has no white balance"""
+    for ld in bpy.data.lights:
+        ld.use_temperature = False
+        ld.color = (1, 1, 1)
+
+
+def _floor_proxy(S, mat):
+    h = S / 2 + 0.02
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, y, 0.0004)) for x, y in ((-h, -h), (h, -h), (h, h), (-h, h))]
+    bm.faces.new(vs)
+    # a few cuts so the lightmap has room for the floor's shading near the walls
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=7, use_grid_fill=True)
+    me = bpy.data.meshes.new('floor_bake')
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat)
+    ob = bpy.data.objects.new('floor_bake', me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def _box_uv(me, layer_name='UVMap', scale=1.0):
+    """world-scale box mapping (1 unit = 1 m) for surface textures in the browser"""
+    uv = me.uv_layers.get(layer_name) or me.uv_layers.new(name=layer_name)
+    for poly in me.polygons:
+        n = poly.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            u, v = ((co.y, co.z), (co.x, co.z), (co.x, co.y))[ax]
+            uv.data[li].uv = (u / scale, v / scale)
+    return uv
+
+
+def _shell_copy(S, floor_mat):
+    """one mesh: the main room's shell with modifiers applied, plus the floor stand-in"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    src = [o for o in bpy.data.objects if o.type == 'MESH' and (o.name == 'ceiling' or o.name.startswith(SHELL_PREFIXES))]
+    copies = []
+    for o in src:
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+        c = bpy.data.objects.new(o.name + '_bake', me)
+        c.matrix_world = o.matrix_world.copy()
+        bpy.context.scene.collection.objects.link(c)
+        copies.append(c)
+        o.hide_render = True  # the copy stands in for it during the bake
+    floor = _floor_proxy(S, floor_mat)
+    copies.append(floor)
+    for o in bpy.data.objects:
+        if o.name == 'floor':  # the planks: under the stand-in, not needed for the bake
+            o.hide_render = True
+    _select_only(copies, copies[0])
+    bpy.ops.object.join()
+    shell = bpy.context.view_layer.objects.active
+    shell.name = 'shell'
+    # apply transforms so the exported vertices are in room coordinates
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return shell, src
+
+
+def _trim_hidden(shell, S, door_w=1.9, room_h=4.6):
+    """delete faces no visitor can see (the walls' outsides, ends and tops, the ceiling's upper side,
+    undersides), so the lightmap spends its texels on the room"""
+    h = S / 2
+    bm = bmesh.new()
+    bm.from_mesh(shell.data)
+    bm.normal_update()
+    drop = []
+    for f in bm.faces:
+        c, n = f.calc_center_median(), f.normal
+        horiz = [(abs(c.x), c.y, n.x * (1 if c.x > 0 else -1)), (abs(c.y), c.x, n.y * (1 if c.y > 0 else -1))]
+        out = False
+        for beyond, other, outward in horiz:
+            if beyond > h + 0.05 and abs(other) > door_w / 2 + 0.01:
+                out = True      # outside the room and not in a doorway
+            if beyond > h + 0.2 and outward > 0.5:
+                out = True      # a wall's outer face or end (the doorway's reveals face sideways and stay)
+        if c.z > room_h + 0.001 or (n.z > 0.5 and c.z > room_h - 0.01) or (n.z < -0.5 and c.z < 0.01):
+            out = True          # tops of walls, the ceiling's upper side, undersides
+        if out:
+            drop.append(f)
+    bmesh.ops.delete(bm, geom=drop, context='FACES')
+    # cut the mouldings at the room's corners (their mitres lie on the diagonals |x| = |y|): a moulding
+    # that runs all the way round would otherwise unwrap as a hollow square and waste the lightmap
+    near_corner = lambda v: abs(abs(v.co.x) - abs(v.co.y)) < 1e-3 and abs(v.co.x) > h - 0.5
+    mitres = [e for e in bm.edges if near_corner(e.verts[0]) and near_corner(e.verts[1])]
+    bmesh.ops.split_edges(bm, edges=mitres)
+    bm.to_mesh(shell.data)
+    bm.free()
+    print('trimmed', len(drop), 'hidden faces; cut', len(mitres), 'mitre edges', flush=True)
+
+
+def _lightmap_uv(shell, margin):
+    me = shell.data
+    for layer in list(me.uv_layers):
+        me.uv_layers.remove(layer)
+    _box_uv(me, 'UVMap')
+    lm = me.uv_layers.new(name='lightmap')
+    me.uv_layers.active = lm
+    _select_only([shell], shell)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=margin, area_weight=0.0,
+                             correct_aspect=True, scale_to_bounds=False)
+    # repack tightly: the default packing leaves large holes
+    bpy.ops.uv.select_all(action='SELECT')
+    bpy.ops.uv.pack_islands(udim_source='CLOSEST_UDIM', rotate=True, margin_method='FRACTION', margin=margin, shape_method='AABB')
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def _denoise(img):
+    """light filtering inside the lightmap's islands: the light is soft, so a small blur that never
+    crosses into empty texels removes most of the bake noise without bleeding across seams"""
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    rgb = px[..., :3]
+    mask = (px[..., 3] > 0.5).astype(np.float32)
+    k = np.array([1, 4, 6, 4, 1], dtype=np.float32)
+    k /= k.sum()
+    def blur(a):
+        for axis in (0, 1):
+            a = sum(np.roll(a, i - 2, axis=axis) * k[i] for i in range(5))
+        return a
+    num, den = rgb * mask[..., None], mask
+    for _ in range(3):
+        num, den = blur(num), blur(den)
+    out = np.where(den[..., None] > 1e-4, num / np.maximum(den[..., None], 1e-4), rgb)
+    px[..., :3] = np.where(mask[..., None] > 0, out, rgb)
+    img.pixels.foreach_set(px.ravel())
+
+
+def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002):
+    os.makedirs(out_dir, exist_ok=True)
+    sc = bpy.context.scene
+    _drop_dynamic()
+    _neutral_lights()
+    floor_mat = mats['floor_bake']
+    shell, _ = _shell_copy(S, floor_mat)
+    _trim_hidden(shell, S)
+    _lightmap_uv(shell, margin)
+
+    img = bpy.data.images.new('lightmap', size, size, alpha=True, float_buffer=True)
+    for slot in shell.material_slots:
+        nt = slot.material.node_tree
+        node = nt.nodes.new('ShaderNodeTexImage')
+        node.image = img
+        for n in nt.nodes:
+            n.select = False
+        node.select = True
+        nt.nodes.active = node
+
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = False
+    sc.render.bake.margin = 6
+    sc.render.bake.margin_type = 'EXTEND'
+    _select_only([shell], shell)
+    print('baking', size, 'x', size, 'at', samples, 'samples', flush=True)
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, use_clear=True, target='IMAGE_TEXTURES')
+    _denoise(img)
+
+    # half-float EXR, compressed (lossless ZIP): a few MB instead of 64
+    ims = sc.render.image_settings
+    ims.file_format = 'OPEN_EXR'
+    ims.color_depth = '16'
+    ims.color_mode = 'RGB'
+    ims.exr_codec = 'ZIP'
+    img.save_render(os.path.join(os.path.abspath(out_dir), 'lightmap.exr'), scene=sc)
+    # glTF: keep only the shell, with plain materials named after the room's materials (the browser
+    # sets its own surfaces by these names; no textures travel in the file)
+    for slot in shell.material_slots:
+        src = slot.material
+        m = bpy.data.materials.new('gl_' + src.name)
+        m.use_nodes = True
+        bsdf = m.node_tree.nodes['Principled BSDF']
+        sb = src.node_tree.nodes.get('Principled BSDF')
+        if sb is not None and not sb.inputs['Base Color'].is_linked:
+            bsdf.inputs['Base Color'].default_value = sb.inputs['Base Color'].default_value
+        slot.material = m
+    _select_only([shell], shell)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(os.path.abspath(out_dir), 'shell.glb'), export_format='GLB',
+                              use_selection=True, export_texcoords=True, export_normals=True,
+                              export_materials='EXPORT', export_yup=True, export_apply=True)
+    names = [s.material.name for s in shell.material_slots]
+    with open(os.path.join(out_dir, 'materials.txt'), 'w') as f:
+        f.write('\n'.join(names) + '\n')
+    print('baked', out_dir, 'materials:', names, flush=True)

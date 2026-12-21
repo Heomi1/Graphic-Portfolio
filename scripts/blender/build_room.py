@@ -534,9 +534,30 @@ def thresholds(h, doors, mats):
         else:           box(f'threshold{wall}', -h - T, -h, -d, d, -0.01, 0.006, mats['stone'], 0.002)
 
 
+def solid_walls(tag, ox, oy, h, doors, mats):
+    """the four walls as one solid, two walls thick (rooms stand back to back), with the doorways cut
+    through: no overlapping boxes, so no hidden faces to shadow the joints in a bake"""
+    T, H, d = 2 * WALL_T, ROOM_H + 0.05, DOOR_W / 2
+    ob = box(f'{tag}wall_solid', ox - h - T, ox + h + T, oy - h - T, oy + h + T, 0, H, mats['wall'])
+    cutters = [box(f'{tag}cut_room', ox - h, ox + h, oy - h, oy + h, -1, H + 1, mats['wall'])]
+    for wall in doors:
+        if wall in (1, 3):
+            cutters.append(box(f'{tag}cut_door{wall}', ox - d, ox + d, oy + (1 if wall == 1 else -1) * (h + T / 2) - T, oy + (1 if wall == 1 else -1) * (h + T / 2) + T, -1, DOOR_H, mats['wall']))
+        else:
+            cutters.append(box(f'{tag}cut_door{wall}', ox + (1 if wall == 2 else -1) * (h + T / 2) - T, ox + (1 if wall == 2 else -1) * (h + T / 2) + T, oy - d, oy + d, -1, DOOR_H, mats['wall']))
+    for c in cutters:
+        m = ob.modifiers.new(c.name, 'BOOLEAN')
+        m.operation = 'DIFFERENCE'; m.object = c; m.solver = 'EXACT'
+        c.hide_render = True; c.hide_viewport = True
+    return ob
+
+
 def room_shell(tag, ox, oy, S, doors, mats, skip=()):
     h = S / 2
-    wall_boxes(tag, ox, oy, h, doors, skip, mats)
+    if not skip:
+        solid_walls(tag, ox, oy, h, doors, mats)
+    else:
+        wall_boxes(tag, ox, oy, h, doors, skip, mats)
     build_floor(S, mats['floor'], ox, oy, tag)
     box(f'{tag}ceiling', ox - h - WALL_T, ox + h + WALL_T, oy - h - WALL_T, oy + h + WALL_T, ROOM_H, ROOM_H + 0.1, mats['ceiling'])
     mouldings(tag, ox, oy, h, doors, mats)
@@ -689,6 +710,7 @@ def fixture(name, p, aim, mats, radius, depth):
     """a track fixture: stem, can, glowing lens; returns the point where its light sits"""
     bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=0.13, location=(p.x, p.y, p.z - 0.065))
     bpy.context.object.data.materials.append(mats['track'])
+    bpy.context.object.name = name + '.stem'
     bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=depth, location=(p.x, p.y, p.z - 0.13 - depth * 0.2))
     can = bpy.context.object
     can.name = name
@@ -698,6 +720,7 @@ def fixture(name, p, aim, mats, radius, depth):
     front = can.location + aim * (depth / 2 + 0.002)
     bpy.ops.mesh.primitive_circle_add(radius=radius * 0.82, fill_type='NGON', location=front)
     lens = bpy.context.object
+    lens.name = name + '.lens'
     lens.rotation_euler = aim.to_track_quat('Z', 'Y').to_euler()
     lens.data.materials.append(mats['lens'])
     return front + aim * 0.01
@@ -785,6 +808,9 @@ def main():
     ap.add_argument('--tint', type=float, default=-10)
     ap.add_argument('--exposure', type=float, default=0.2)
     ap.add_argument('--blend', default='')
+    ap.add_argument('--bake', default='', help='bake the shell lighting into this folder instead of rendering')
+    ap.add_argument('--bake-size', type=int, default=2048)
+    ap.add_argument('--bake-samples', type=int, default=64)
     ap.add_argument('--textures', default='', help='folder of scanned texture sets: plaster/, wood/, stone/')
     a = ap.parse_args(argv)
 
@@ -815,6 +841,8 @@ def main():
         'track': mat_simple('Track', hex_lin('#1d1b19'), 0.4, metal=0.4),
         'can': mat_simple('Can', hex_lin('#e9e6e0'), 0.35, metal=0.2),
         'lens': mat_emit('Lens', (1, 0.93, 0.82, 1), 40),
+        # the floor's average colour, for the plane that stands in for the planks in a bake
+        'floor_bake': mat_simple('Floor', hex_lin('#7a5038'), 0.5),
     }
     # scanned materials replace the code-made ones where a texture set is supplied
     tx = lambda sub: find_maps(os.path.join(a.textures, sub)) if a.textures else {}
@@ -875,6 +903,11 @@ def main():
     }
     for k, v in detail.items():
         cams[k] = camera(f'cam_{k}', v, lay.get('aspect', 1.6))
+    if a.bake:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from bake_room import bake_shell
+        bake_shell(a.bake, S, mats, size=a.bake_size, samples=a.bake_samples)
+        return
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend))
     os.makedirs(a.out, exist_ok=True)
