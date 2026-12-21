@@ -173,11 +173,55 @@ def _denoise(img):
     img.pixels.foreach_set(px.ravel())
 
 
-def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002):
+def bake_floor_colour(out_dir, S, size=4096, samples=4):
+    """the parquet's own colour (every plank's tone and grain, as Blender renders it), baked from the
+    planks onto a square covering the floor: the browser lays it over the floor so it shows the same
+    oak, with the lightmap's light on top. Saved as floor_colour.jpg (sRGB); it spans x, y in ±(S/2 + 0.02)."""
+    sc = bpy.context.scene
+    planks = bpy.data.objects.get('floor')
+    h = S / 2 + 0.02
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.new('UVMap')
+    f = bm.faces.new([bm.verts.new((x, y, 0.002)) for x, y in ((-h, -h), (h, -h), (h, h), (-h, h))])
+    for loop, uv in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        loop[uvl].uv = uv
+    me = bpy.data.meshes.new('floor_colour')
+    bm.to_mesh(me)
+    bm.free()
+    img = bpy.data.images.new('floor_colour', size, size, alpha=False, float_buffer=False)
+    m = bpy.data.materials.new('floor_colour_target')
+    m.use_nodes = True
+    node = m.node_tree.nodes.new('ShaderNodeTexImage')
+    node.image = img
+    m.node_tree.nodes.active = node
+    me.materials.append(m)
+    target = bpy.data.objects.new('floor_colour', me)
+    sc.collection.objects.link(target)
+    sc.cycles.samples = samples
+    sc.render.bake.margin = 4
+    _select_only([planks, target], target)
+    print('baking floor colour', size, flush=True)
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True,
+                        cage_extrusion=0.02, max_ray_distance=0.05, use_clear=True, target='IMAGE_TEXTURES')
+    img.filepath_raw = os.path.join(os.path.abspath(out_dir), 'floor_colour.jpg')
+    img.file_format = 'JPEG'
+    sc.render.image_settings.quality = 90
+    img.save()
+    bpy.data.objects.remove(target, do_unlink=True)
+    print('baked floor colour', flush=True)
+
+
+def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('lightmap', 'floor')):
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
     _drop_dynamic()
     _neutral_lights()
+    with open(os.path.join(out_dir, 'meta.json'), 'w') as f:
+        f.write('{"S": %.4f, "floorHalf": %.4f}\n' % (S, S / 2 + 0.02))
+    if 'floor' in parts:
+        bake_floor_colour(out_dir, S)
+    if 'lightmap' not in parts:
+        return
     floor_mat = mats['floor_bake']
     shell, _ = _shell_copy(S, floor_mat)
     _trim_hidden(shell, S)

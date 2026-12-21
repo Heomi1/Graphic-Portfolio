@@ -263,3 +263,12 @@ renders, not yet in the site.
   The site's own plaster and parquet textures go on UV0; the works hang over it with one real-time
   spotlight each. Run `npx vite` and open `/scripts/blender/preview.html?view=overview`.
 - Comparison of the browser preview with the Blender renders: `docs/renders/a5/`.
+- Floor in the browser (owner: "too dark and orange", "a little more reflective"):
+  - `--bake-parts floor` bakes the parquet's own colour from Blender's planks (each plank's tone
+    and grain) into `floor_colour.jpg`, 4096 × 4096 over the whole floor (~3.7 MB), in about two
+    minutes; the browser lays it on the floor, with the lightmap on top;
+  - reflections: an environment map captured from the middle of the room, **box-projected** onto
+    the room's walls (a small shader patch in `preview.js`), so the paintings and their light pools
+    are mirrored where they should be; roughness 0.17 blurs them into soft pools. `floorRough` and
+    `floorEnv` in the preview's address tune it.
+  - Before/after: `docs/renders/a5-floor/`.

@@ -811,6 +811,7 @@ def main():
     ap.add_argument('--bake', default='', help='bake the shell lighting into this folder instead of rendering')
     ap.add_argument('--bake-size', type=int, default=2048)
     ap.add_argument('--bake-samples', type=int, default=64)
+    ap.add_argument('--bake-parts', default='lightmap,floor', help='lightmap, floor (the parquet colour), or both')
     ap.add_argument('--textures', default='', help='folder of scanned texture sets: plaster/, wood/, stone/')
     a = ap.parse_args(argv)
 
@@ -906,7 +907,7 @@ def main():
     if a.bake:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from bake_room import bake_shell
-        bake_shell(a.bake, S, mats, size=a.bake_size, samples=a.bake_samples)
+        bake_shell(a.bake, S, mats, size=a.bake_size, samples=a.bake_samples, parts=a.bake_parts.split(','))
         return
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend))
