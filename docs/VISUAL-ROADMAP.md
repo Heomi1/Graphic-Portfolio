@@ -275,21 +275,26 @@ renders, not yet in the site.
 
 ## Decision: optional full bake per room (owner, December 2026)
 
-Two levels of baking, chosen per room:
+A room's `room.txt` gets a `REBAKE` setting (true or false):
 
-- **Default, live works:** the room shell is baked (wall-washers and their bounce, as in A5); the
-  works, their frames and their framing spots are drawn live in the browser over it. Any change to
-  the works shows at the next deploy, with no bake.
-- **`rebake: true`, everything baked:** once a room's works are settled (sizes, positions, frames),
-  the author sets `rebake: true` in that room's `room.txt`. The next deploy bakes the whole room,
-  spot pools, frame shadows and the light the paintings bounce onto the floor and walls included.
-- **Automatic:** a GitHub Action (not the Vercel build: a bake is about 40 minutes a room on
-  4 CPU cores, and Blender is a ~400 MB install) sees `rebake: true`, bakes only the rooms whose
-  content changed, commits the baked files, and the push redeploys on Vercel.
+- **`REBAKE: false` (the default), live works:** the room shell stays baked (the wall-washers and
+  their bounce, as in A5). The works, their frames and their framing spots are drawn live in the
+  browser on top of it. Any change to the works shows at the next deploy, with no bake.
+- **`REBAKE: true`, everything baked:** set it once a room's works are settled (sizes, positions,
+  frames). The next deploy bakes the whole room, including the spot pools, the frames' shadows and
+  the light the paintings bounce onto the floor and walls.
+- **How a deploy starts the bake:** a GitHub Action, not the Vercel build. A bake is about
+  40 minutes a room on 4 CPU cores, which is close to Vercel's build-time limit, and Blender is a
+  ~400 MB install. On each push the Action bakes only rooms that have `REBAKE: true` and whose
+  works changed. It commits the baked files, and that commit deploys on Vercel as usual. For the
+  author it works the same: set `REBAKE: true` and push, and the baked room is live after the bake.
 - **Never stale:** each baked room records a fingerprint of what it was baked with (works, sizes,
-  positions, frames). If the content no longer matches, the site falls back to live works for that
-  room until it is re-baked, so a moved painting never sits in an old shadow.
-- What a full bake gains: spot pools with true soft edges and bounce (warm light from a lit wall
-  on the floor in front of it), real contact shadows under every frame, no real-time shadow maps
-  (lighter on phones). What stays live either way: shine that changes as you move (gilding glints,
-  the floor's reflections).
+  positions, frames). If the room no longer matches, the site shows that room with live works
+  until the bake finishes, so a moved painting never sits in an old shadow.
+- **What a full bake adds:**
+  - spot pools with true soft edges, and light bouncing off them (a lit wall warms the floor in
+    front of it);
+  - real contact shadows under every frame;
+  - no real-time shadow maps, so it is lighter on phones.
+- **What stays live either way:** shine that changes as you move, such as glints on the gilding
+  and the floor's reflections.
