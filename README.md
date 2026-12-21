@@ -34,6 +34,41 @@ npm run build      # production build into dist/
 
 Deploy on Vercel by importing the repository: it detects Vite and runs `npm run build`.
 
+## Google Drive sync
+
+When the two settings below are present, every build fetches the Drive **Portfolio** folder
+(`scripts/sync-drive.mjs`, into `.drive-content/`) and builds the gallery from it; without them it
+builds from `content/` in the repository. A failed fetch stops the build, so the site already online
+stays as it was. After adding works in Drive, open the rebuild link (a Vercel deploy hook).
+
+One-time setup:
+
+1. **Google Cloud** ([console.cloud.google.com](https://console.cloud.google.com)), in the project of
+   the service account (an existing one is fine): *APIs & Services → Library → Google Drive API →
+   Enable*. The Drive API is free and needs no billing account.
+2. *IAM & Admin → Service Accounts →* the account *→ Keys → Add key → Create new key → JSON*. A
+   `.json` file downloads; keep it private.
+3. In Drive, share the **Portfolio** folder with the service account's email
+   (`…@….iam.gserviceaccount.com`, also in the JSON as `client_email`) as **Viewer**.
+4. **Vercel →** the project **→ Settings → Environment Variables**, for Production (and Preview if
+   wanted):
+   - `GOOGLE_SERVICE_ACCOUNT_KEY`: the whole text of the JSON file (or the same in base64), marked
+     Sensitive;
+   - `DRIVE_FOLDER_ID`: the id at the end of the Portfolio folder's address in Drive
+     (`drive.google.com/drive/folders/<id>`).
+5. **Vercel → Settings → Git → Deploy Hooks**: create one for the `main` branch. Its URL is the
+   rebuild link; opening it starts a new build from Drive.
+
+Run `npm run sync` (with the two variables set in your shell) to fetch Drive locally.
+
+In Drive, the Portfolio folder holds what `content/` does, without the `gallery` level: work
+folders and room folders at the top, `info` / `room` Google Docs instead of `.txt` files, and an
+optional `_about` folder with an `about` Doc, `photo` and `signature` images. Mistakes are mended and
+reported in the build log: a work folder with several pictures and no `info` doc is shown as one work
+per picture; with an `info` doc, only the first picture is used; HEIC photos are skipped (save as JPG);
+without `_about` the repository's About text is used. While Drive holds fewer than 4 works, the demo
+rooms in `content/gallery` are added too.
+
 ## Adding works
 
 `content/` mirrors the Google Drive **Portfolio** folder:
@@ -87,6 +122,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 
 | Path | What it does |
 |---|---|
+| `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (service account), when set up |
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
 | `src/gallery/scene.js` | Rooms (snake layout) and entrance, walls, ceiling and track lights, floor points, routed camera walk through doorways, thank-you wall, lazy image loading |
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |

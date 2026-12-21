@@ -157,6 +157,14 @@ Decisions made with the owner at the start of v3:
 - The opening scene's grid of works is removed (owner's choice): just the glass card on a dark
   background with a faint warm glow, and the first scroll / swipe / click / Enter opens the gallery
   at the entrance. Scrolling back does nothing. `intro.js` is now only the card.
+- Drive sync (`scripts/sync-drive.mjs`, called by `build-content.mjs`): a service account (owner's
+  choice; the owner has one from an earlier project) reads the Portfolio folder on every build; the
+  rebuild is started by a Vercel deploy-hook link (no schedule yet). Setup steps are in the README.
+  Not yet connected: needs the key and folder id in Vercel and the folder shared with the account.
+  `content/` stays in the repository as the fallback and for the demo rooms (shown while Drive has
+  fewer than 4 works). Tested against a stand-in Drive and a stand-in token service only.
+  Drive's "01 - The First Picture" folder currently holds the Sheep and Red Flower photos and no info
+  doc; the photo of "The First Picture" itself is not in Drive, so it drops out once sync is on.
 - The bottom bar's ‹ › still step through all stops in a line (entrance, room middle, works, next room…).
 - `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
   `turnZone` are gone.

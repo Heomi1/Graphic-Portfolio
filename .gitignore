@@ -3,4 +3,5 @@ dist/
 public/media/
 src/generated/
 .vercel
+.drive-content/
 .env*
