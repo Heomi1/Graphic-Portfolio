@@ -272,3 +272,24 @@ renders, not yet in the site.
     are mirrored where they should be; roughness 0.17 blurs them into soft pools. `floorRough` and
     `floorEnv` in the preview's address tune it.
   - Before/after: `docs/renders/a5-floor/`.
+
+## Decision: optional full bake per room (owner, December 2026)
+
+Two levels of baking, chosen per room:
+
+- **Default, live works:** the room shell is baked (wall-washers and their bounce, as in A5); the
+  works, their frames and their framing spots are drawn live in the browser over it. Any change to
+  the works shows at the next deploy, with no bake.
+- **`rebake: true`, everything baked:** once a room's works are settled (sizes, positions, frames),
+  the author sets `rebake: true` in that room's `room.txt`. The next deploy bakes the whole room,
+  spot pools, frame shadows and the light the paintings bounce onto the floor and walls included.
+- **Automatic:** a GitHub Action (not the Vercel build: a bake is about 40 minutes a room on
+  4 CPU cores, and Blender is a ~400 MB install) sees `rebake: true`, bakes only the rooms whose
+  content changed, commits the baked files, and the push redeploys on Vercel.
+- **Never stale:** each baked room records a fingerprint of what it was baked with (works, sizes,
+  positions, frames). If the content no longer matches, the site falls back to live works for that
+  room until it is re-baked, so a moved painting never sits in an old shadow.
+- What a full bake gains: spot pools with true soft edges and bounce (warm light from a lit wall
+  on the floor in front of it), real contact shadows under every frame, no real-time shadow maps
+  (lighter on phones). What stays live either way: shine that changes as you move (gilding glints,
+  the floor's reflections).
