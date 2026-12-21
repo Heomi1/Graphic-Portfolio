@@ -214,3 +214,20 @@ renders, not yet in the site.
 - Gilded frames (`mat_gilding`): gold leaf with uneven shine, darker in the hollows, and a little red
   bole where the leaf is worn. Code-made: no scanned gilding is available under CC0.
 - Renders: `docs/renders/a3/`, with A2 → A3 comparisons.
+
+### A4: museum lighting (done, December 2026)
+
+- The invisible ceiling fill light is gone. The general light now comes from what a real
+  plain-ceiling gallery uses: **wall-washers** on the track (wide, soft, every ~2 m, aimed at their
+  wall a little above the works). Walls get an even wash with soft scallops at the top; ceiling and
+  floor are lit only by what bounces, so the ceiling reads darker, as in a real room.
+- **Framing spots** have a photometric (IES) profile generated per work (`write_ies`): an even core
+  that takes in the frame with a small margin, a steep edge, and a faint halo. The rooms beyond the
+  doorways get the same track and washers.
+- Every light is **3000 K**. White balance 2800 K / tint −10 (Khronos PBR Neutral view transform)
+  keeps the paintings true: measured on the first picture, hue 30° and saturation 0.17 against the
+  source's 30° and 0.19. Walls look a little warmer than their paint, from the light bouncing off the
+  oak floor, as in a real room.
+- Contrast: a painting is about 1.8× brighter than the wall beside it (linear), without clipping.
+- Light levels are flags (`--washer`, `--spot`, `--wb`, `--tint`, `--exposure`).
+- Renders: `docs/renders/a4/`, with A3 → A4 comparisons.

@@ -589,7 +589,7 @@ def build_floor(S, mat, ox=0.0, oy=0.0, tag='', seed=7):
     return ob
 
 
-def build_neighbours(S, doors, mats, energy):
+def build_neighbours(S, doors, mats, energy, ies_dir):
     """the rooms behind each doorway: the same shell and mouldings, empty, softly lit"""
     P = S + 2 * WALL_T
     for wall in doors:
@@ -597,11 +597,8 @@ def build_neighbours(S, doors, mats, energy):
         facing = OPPOSITE[wall]
         # the wall facing us is ours (two walls thick, with the doorway): skip its box, keep its mouldings
         room_shell(f'n{wall}_', dx, dy, S, [facing], mats, skip=[facing])
-        fill = bpy.data.lights.new(f'nfill{wall}', 'AREA'); fill.shape = 'SQUARE'; fill.size = S * 0.75
-        fill.energy = energy; fill.use_temperature = True; fill.temperature = 3800
-        lo = bpy.data.objects.new(f'nfill{wall}', fill); lo.location = (dx, dy, ROOM_H - 0.08)
-        lo.visible_camera = False; lo.visible_glossy = False
-        bpy.context.scene.collection.objects.link(lo)
+        track(f'n{wall}_', dx, dy, S, mats)
+        wall_washers(f'n{wall}_', dx, dy, S, mats, energy, ies_dir)
 
 
 # ---------- frames and works ----------
@@ -654,61 +651,110 @@ def build_work(i, wk, media_dir, mats):
     place_on_wall(lab, to_b(wk['label']), to_b(wk['normal']))
 
 
-def track_and_spots(S, works, mats, spot_k=3500, spot_power=60):
-    """track 1.7 m out from the walls, with one can per work aimed at it"""
-    h = S / 2
-    # a rectangle of track, TRACK_OFF in from every wall
-    r = h - TRACK_OFF
+LIGHT_K = 3000  # colour temperature of every gallery light, as in most museums
+
+
+def write_ies(path, core_deg, halo_deg, halo=0.12):
+    """a photometric profile (IESNA LM-63) for a framing spot: an even core of `core_deg` half-angle with a
+    steep edge, then a faint halo out to about `halo_deg`, like a real spotlight on a wall"""
+    angles = [i * 0.5 for i in range(0, 181)]  # 0..90 degrees from the beam axis
+    def cd(t):
+        core = math.exp(-((t / core_deg) ** 6))
+        spill = halo * math.exp(-((t / halo_deg) ** 2))
+        return core * (1 - halo) + spill  # peak 1: the light's power sets the level
+    lines = ['IESNA:LM-63-2002', '[TEST] gallery framing spot, generated', 'TILT=NONE',
+             f'1 -1 1 {len(angles)} 1 1 2 0.09 0.09 0.0', '1.0 1.0 20',
+             ' '.join(f'{a:g}' for a in angles), '0', ' '.join(f'{cd(a):.5f}' for a in angles)]
+    with open(path, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    return path
+
+
+def ies_light(name, kind, energy, ies_path, size_deg):
+    ld = bpy.data.lights.new(name, kind)
+    ld.energy = energy
+    ld.use_temperature = True
+    ld.temperature = LIGHT_K
+    if kind == 'SPOT':
+        ld.spot_size = math.radians(min(size_deg, 179))
+        ld.spot_blend = 1.0
+    ld.use_nodes = True
+    nt = ld.node_tree
+    ies = nt.nodes.new('ShaderNodeTexIES'); ies.mode = 'EXTERNAL'; ies.filepath = ies_path
+    nt.links.new(ies.outputs['Factor'], nt.nodes['Emission'].inputs['Strength'])
+    return ld
+
+
+def fixture(name, p, aim, mats, radius, depth):
+    """a track fixture: stem, can, glowing lens; returns the point where its light sits"""
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=0.13, location=(p.x, p.y, p.z - 0.065))
+    bpy.context.object.data.materials.append(mats['track'])
+    bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=depth, location=(p.x, p.y, p.z - 0.13 - depth * 0.2))
+    can = bpy.context.object
+    can.name = name
+    can.data.materials.append(mats['can'])
+    can.rotation_euler = aim.to_track_quat('Z', 'Y').to_euler()
+    bpy.ops.object.shade_smooth()
+    front = can.location + aim * (depth / 2 + 0.002)
+    bpy.ops.mesh.primitive_circle_add(radius=radius * 0.82, fill_type='NGON', location=front)
+    lens = bpy.context.object
+    lens.rotation_euler = aim.to_track_quat('Z', 'Y').to_euler()
+    lens.data.materials.append(mats['lens'])
+    return front + aim * 0.01
+
+
+def add_light(ld, at, aim):
+    lo = bpy.data.objects.new(ld.name, ld)
+    lo.location = at
+    lo.rotation_euler = aim.to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.collection.objects.link(lo)
+    return lo
+
+
+def track(tag, ox, oy, S, mats):
+    """a rectangle of track, TRACK_OFF in from every wall"""
+    r = S / 2 - TRACK_OFF
     z0, z1 = ROOM_H - 0.045, ROOM_H
     tw = 0.0175
-    box('track_s', -r - tw, r + tw, -r - tw, -r + tw, z0, z1, mats['track'], 0.002)
-    box('track_n', -r - tw, r + tw, r - tw, r + tw, z0, z1, mats['track'], 0.002)
-    box('track_w', -r - tw, -r + tw, -r + tw, r - tw, z0, z1, mats['track'], 0.002)
-    box('track_e', r - tw, r + tw, -r + tw, r - tw, z0, z1, mats['track'], 0.002)
+    box(f'{tag}track_s', ox - r - tw, ox + r + tw, oy - r - tw, oy - r + tw, z0, z1, mats['track'], 0.002)
+    box(f'{tag}track_n', ox - r - tw, ox + r + tw, oy + r - tw, oy + r + tw, z0, z1, mats['track'], 0.002)
+    box(f'{tag}track_w', ox - r - tw, ox - r + tw, oy - r + tw, oy + r - tw, z0, z1, mats['track'], 0.002)
+    box(f'{tag}track_e', ox + r - tw, ox + r + tw, oy - r + tw, oy + r - tw, z0, z1, mats['track'], 0.002)
+
+
+def wall_washers(tag, ox, oy, S, mats, energy, ies_dir):
+    """the room's general light: wide, soft wall-washers on the track, every ~2 m, aimed at their wall
+    a little above the works, so each wall is evenly washed and the ceiling and floor get the bounce"""
+    path = write_ies(os.path.join(ies_dir, 'washer.ies'), 38, 70, halo=0.3)
+    h, r = S / 2, S / 2 - TRACK_OFF
+    n = max(2, round(2 * r / 2.2))
+    for wall, nrm in INWARD.items():
+        t = (-nrm).cross(Vector((0, 0, 1)))
+        for k in range(n):
+            u = -r + (k + 0.5) * 2 * r / n
+            p = Vector((ox, oy, ROOM_H - 0.045)) + t * u - nrm * r
+            target = Vector((ox, oy, 2.2)) + t * u - nrm * h
+            aim = (target - p).normalized()
+            at = fixture(f'{tag}washer{wall}.{k}', p, aim, mats, 0.06, 0.13)
+            add_light(ies_light(f'{tag}washer{wall}.{k}', 'SPOT', energy, path, 160), at, aim)
+
+
+def track_and_spots(S, works, mats, spot_power, washer_power, ies_dir):
+    """the room's track, its wall-washers, and one framing spot per work"""
+    track('', 0, 0, S, mats)
+    wall_washers('', 0, 0, S, mats, washer_power, ies_dir)
     for i, wk in enumerate(works):
         c, nb = to_b(wk['center']), to_b(wk['normal'])
         p = c + nb * TRACK_OFF
         p.z = ROOM_H - 0.045
         aim = (c - (p - Vector((0, 0, 0.17)))).normalized()
-        # can: a short cylinder on a stem
-        bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=0.13, location=(p.x, p.y, p.z - 0.065))
-        bpy.context.object.data.materials.append(mats['track'])
-        bpy.ops.mesh.primitive_cylinder_add(radius=0.055, depth=0.2, location=(p.x, p.y, p.z - 0.17))
-        can = bpy.context.object
-        can.data.materials.append(mats['can'])
-        can.rotation_euler = aim.to_track_quat('Z', 'Y').to_euler()
-        bpy.ops.object.shade_smooth()
-        # the lens and the light itself sit at the front of the can
-        front = can.location + aim * 0.102
-        bpy.ops.mesh.primitive_circle_add(radius=0.045, fill_type='NGON', location=front)
-        lens = bpy.context.object
-        lens.rotation_euler = aim.to_track_quat('Z', 'Y').to_euler()
-        lens.data.materials.append(mats['lens'])
-        ld = bpy.data.lights.new(f'spot{i}', 'SPOT')
-        ld.energy = spot_power
-        ld.use_temperature = True
-        ld.temperature = spot_k
+        at = fixture(f'spotcan{i}', p, aim, mats, 0.055, 0.2)
         size = max(wk['outerW'], wk['outerH'])
-        dist = (c - front).length
-        # the beam takes in the frame with a soft margin, like a framing projector set wide
-        ld.spot_size = 2 * math.atan((size / 2 + 0.55) / dist)
-        ld.spot_blend = 0.55
-        ld.shadow_soft_size = 0.03
-        lo = bpy.data.objects.new(f'spot{i}', ld)
-        lo.location = front + aim * 0.01
-        lo.rotation_euler = (-aim).to_track_quat('Z', 'Y').to_euler()
-        lo.rotation_euler = aim.to_track_quat('-Z', 'Y').to_euler()
-        bpy.context.scene.collection.objects.link(lo)
-
-
-def ceiling_fill(S, energy, kelvin=3800):
-    """soft general light: a large area light just under the plain ceiling, invisible to the camera.
-    In the baked version (A5) this becomes the ceiling's own indirect glow."""
-    ld = bpy.data.lights.new('fill', 'AREA'); ld.shape = 'SQUARE'; ld.size = S * 0.75
-    ld.energy = energy; ld.use_temperature = True; ld.temperature = kelvin
-    lo = bpy.data.objects.new('fill', ld); lo.location = (0, 0, ROOM_H - 0.08)
-    lo.visible_camera = False; lo.visible_glossy = False
-    bpy.context.scene.collection.objects.link(lo)
+        dist = (c - at).length
+        # the beam's even core takes in the frame with a small margin; its halo fades out beyond
+        core = math.degrees(math.atan((size / 2 + 0.3) / dist))
+        path = write_ies(os.path.join(ies_dir, f'spot{i}.ies'), core, core * 2.0, halo=0.1)
+        add_light(ies_light(f'spot{i}', 'SPOT', spot_power, path, core * 5), at, aim)
 
 
 def camera(name, cam, aspect):
@@ -733,9 +779,9 @@ def main():
     ap.add_argument('--samples', type=int, default=128)
     ap.add_argument('--views', default='')
     ap.add_argument('--width', type=int, default=1280)
-    ap.add_argument('--fill', type=float, default=500)
-    ap.add_argument('--spot', type=float, default=260)
-    ap.add_argument('--wb', type=float, default=3300)
+    ap.add_argument('--washer', type=float, default=3100)
+    ap.add_argument('--spot', type=float, default=11000)
+    ap.add_argument('--wb', type=float, default=2800)
     ap.add_argument('--tint', type=float, default=-10)
     ap.add_argument('--exposure', type=float, default=0.2)
     ap.add_argument('--blend', default='')
@@ -779,13 +825,14 @@ def main():
         mats['oak'] = mat_scanned('OakScan', mp, 1.83, 'box', rough_scale=1.0, coat=0.1, finish=(0.85, 0.75, 0.62, 1))
     if (mp := tx('stone')).get('color'):
         mats['stone'] = mat_scanned('StoneScan', mp, 4.5, 'box', rough_scale=0.8)
+    ies_dir = os.path.abspath(os.path.join(a.out, '_ies'))
+    os.makedirs(ies_dir, exist_ok=True)
     room_shell('', 0.0, 0.0, S, doors, mats)
     thresholds(S / 2, doors, mats)
-    build_neighbours(S, doors, mats, a.fill)
+    build_neighbours(S, doors, mats, a.washer, ies_dir)
     for i, wk in enumerate(lay['works']):
         build_work(i, wk, a.media, mats)
-    track_and_spots(S, lay['works'], mats, spot_power=a.spot)
-    ceiling_fill(S, a.fill)
+    track_and_spots(S, lay['works'], mats, a.spot, a.washer, ies_dir)
 
     # world: a dim neutral grey, nothing seen through it
     sc.world = bpy.data.worlds.new('World')
