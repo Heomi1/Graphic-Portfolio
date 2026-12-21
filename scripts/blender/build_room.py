@@ -182,7 +182,7 @@ def mean_luminance(img):
     return float((px @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)).mean())
 
 
-def mat_scanned(name, maps, size_m, mapping='box', tint=None, plank=False, rough_scale=1.0, coat=0.0, normal_strength=1.0, rotate=False, finish=None):
+def mat_scanned(name, maps, size_m, mapping='box', tint=None, plank=False, rough_scale=1.0, coat=0.0, normal_strength=1.0, rotate=False, finish=None, coat_rough=0.1):
     """a PBR material from a scanned texture set.
     mapping: 'box' projects in object space (walls, stone); 'uv' uses the mesh's UVs in metres (planks).
     tint: keep the scan's light and dark but set its average colour (so the wall colour stays ROOM_WALL).
@@ -269,7 +269,7 @@ def mat_scanned(name, maps, size_m, mapping='box', tint=None, plank=False, rough
         L.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
     if coat:
         bsdf.inputs['Coat Weight'].default_value = coat
-        bsdf.inputs['Coat Roughness'].default_value = 0.1
+        bsdf.inputs['Coat Roughness'].default_value = coat_rough
     return m
 
 
@@ -821,7 +821,7 @@ def main():
     if (mp := tx('plaster')).get('color'):
         mats['wall'] = mat_scanned('PlasterScan', mp, 3.0, 'box', tint=hex_lin(ROOM_WALL), rough_scale=1.0, normal_strength=0.6)
     if (mp := tx('wood')).get('color'):
-        mats['floor'] = mat_scanned('ParquetScan', mp, 1.83, 'uv', plank=True, rough_scale=0.7, coat=0.4, rotate=True, finish=(0.55, 0.42, 0.34, 1))
+        mats['floor'] = mat_scanned('ParquetScan', mp, 1.83, 'uv', plank=True, rough_scale=0.8, coat=0.3, coat_rough=0.15, rotate=True, finish=(0.55, 0.42, 0.34, 1))
         mats['oak'] = mat_scanned('OakScan', mp, 1.83, 'box', rough_scale=1.0, coat=0.1, finish=(0.85, 0.75, 0.62, 1))
     if (mp := tx('stone')).get('color'):
         mats['stone'] = mat_scanned('StoneScan', mp, 4.5, 'box', rough_scale=0.8)

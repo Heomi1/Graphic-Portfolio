@@ -231,3 +231,6 @@ renders, not yet in the site.
 - Contrast: a painting is about 1.8× brighter than the wall beside it (linear), without clipping.
 - Light levels are flags (`--washer`, `--spot`, `--wb`, `--tint`, `--exposure`).
 - Renders: `docs/renders/a4/`, with A3 → A4 comparisons.
+- Floor made less reflective at the owner's request: a thinner, satin lacquer (coat 0.4 → 0.3,
+  coat roughness 0.1 → 0.15, wood roughness ×0.7 → ×0.8). Reflections are soft glows instead of
+  mirror images. Before/after: `docs/renders/a4-floor/`.
