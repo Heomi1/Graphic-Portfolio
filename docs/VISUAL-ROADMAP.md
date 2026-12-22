@@ -298,3 +298,19 @@ A room's `room.txt` gets a `REBAKE` setting (true or false):
   - no real-time shadow maps, so it is lighter on phones.
 - **What stays live either way:** shine that changes as you move, such as glints on the gilding
   and the floor's reflections.
+
+### Wall noise (owner: "the walls have this noisy look, especially where there are shadows")
+
+- Cause: noise left in the baked light, not the plaster texture. With the texture switched off
+  (`plain=1` in the preview's address) the walls still showed blotches 10–20 cm across, most
+  visible where the light is low. The earlier masked blur had merged the bake's fine grain into
+  blotches too large to smooth away.
+- Fix: the raw bake goes through **Open Image Denoise** (Blender's compositor Denoise node, on the
+  CPU, about 3 s for 2048 × 2048) in `denoise_lightmap.py`. It is guided by each texel's surface
+  direction, baked in a few seconds, so light is smoothed along a wall but not across a corner or
+  between neighbouring islands in the atlas. Average brightness changes by less than 0.3 %.
+  OIDN leaves grain on the cornice: it is lit only by bounced light, and its curved profile
+  changes surface direction every texel, which OIDN reads as detail. So the old island-aware blur
+  still runs after OIDN: it smooths the cornice and changes nothing visible on the flat walls.
+  `--bake-denoise oidn` (the default) does both; `blur` keeps the old filter alone.
+- Before/after: `docs/renders/a6-denoise/`.

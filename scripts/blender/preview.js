@@ -64,7 +64,9 @@ if (floorColour && meta) {
   floorLook = { color: '#ffffff', roughness: FLOOR_ROUGH, map: floorColour, envMapIntensity: FLOOR_ENV };
 }
 const LOOK = {
-  gl_PlasterScan: { color: '#d8c8ac', roughness: 0.92, map: plaster.map, bumpMap: plaster.bump, bumpScale: 0.6 },
+  gl_PlasterScan: q.get('plain')
+    ? { color: '#d8c8ac', roughness: 0.92 }
+    : { color: '#d8c8ac', roughness: 0.92, map: plaster.map, bumpMap: plaster.bump, bumpScale: 0.6 },
   gl_Plaster: { color: '#d8c8ac', roughness: 0.92, map: plaster.map, bumpMap: plaster.bump, bumpScale: 0.6 },
   gl_Ceiling: { color: '#f1ece4', roughness: 0.95 },
   gl_Cornice: { color: '#eee8de', roughness: 0.85 },

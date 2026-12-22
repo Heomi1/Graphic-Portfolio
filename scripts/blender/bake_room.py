@@ -13,6 +13,9 @@ lightmap) and DIR/lightmap.exr (linear, half float, ZIP).
 """
 import math
 import os
+import subprocess
+import sys
+import tempfile
 
 import bpy  # noqa: F401  (first: makes bmesh and mathutils importable)
 import bmesh
@@ -150,7 +153,7 @@ def _lightmap_uv(shell, margin):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def _denoise(img):
+def _denoise(img, iterations=3):
     """light filtering inside the lightmap's islands: the light is soft, so a small blur that never
     crosses into empty texels removes most of the bake noise without bleeding across seams"""
     w, h = img.size
@@ -166,11 +169,55 @@ def _denoise(img):
             a = sum(np.roll(a, i - 2, axis=axis) * k[i] for i in range(5))
         return a
     num, den = rgb * mask[..., None], mask
-    for _ in range(3):
+    for _ in range(iterations):
         num, den = blur(num), blur(den)
     out = np.where(den[..., None] > 1e-4, num / np.maximum(den[..., None], 1e-4), rgb)
     px[..., :3] = np.where(mask[..., None] > 0, out, rgb)
     img.pixels.foreach_set(px.ravel())
+
+
+def _oidn(shell, light, lm_path, size):
+    """denoise the raw bake with Open Image Denoise, guided by each texel's surface direction (baked
+    here in a few seconds), so the light is smoothed along a wall but never across a corner"""
+    sc = bpy.context.scene
+    nimg = bpy.data.images.new('lightmap_normal', size, size, alpha=False, float_buffer=True)
+    for slot in shell.material_slots:
+        nt = slot.material.node_tree
+        node = nt.nodes.new('ShaderNodeTexImage')
+        node.image = nimg
+        nt.nodes.active = node
+    samples = sc.cycles.samples
+    sc.cycles.samples = 4
+    print('baking surface directions for the denoiser', flush=True)
+    bpy.ops.object.bake(type='NORMAL', normal_space='OBJECT', use_clear=True, target='IMAGE_TEXTURES')
+    sc.cycles.samples = samples
+    px = np.empty(size * size * 4, dtype=np.float32)
+    nimg.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    px[:, :3] = px[:, :3] * 2 - 1
+    nimg.pixels.foreach_set(px.ravel())
+    with tempfile.TemporaryDirectory() as tmp:
+        nrm = os.path.join(tmp, 'normal.exr')
+        raw = os.path.join(tmp, 'raw.exr')
+        ims = sc.render.image_settings
+        ims.color_depth = '32'
+        nimg.save_render(nrm, scene=sc)
+        ims.color_depth = '16'
+        os.replace(lm_path, raw)
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'denoise_lightmap.py')
+        subprocess.run([sys.executable, script, raw, nrm, lm_path], check=True)
+    # OIDN leaves grain on curved mouldings (their surface direction changes every texel, which it
+    # reads as detail): the island-aware blur (as before OIDN) cleans that up; on flat walls it changes nothing visible
+    den = bpy.data.images.load(lm_path)
+    d = np.empty(size * size * 4, dtype=np.float32)
+    den.pixels.foreach_get(d)
+    px = np.empty(size * size * 4, dtype=np.float32)
+    light.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    px[:, :3] = d.reshape(-1, 4)[:, :3]
+    light.pixels.foreach_set(px.ravel())
+    _denoise(light, iterations=3)
+    light.save_render(lm_path, scene=sc)
 
 
 def bake_floor_colour(out_dir, S, size=4096, samples=4):
@@ -211,7 +258,7 @@ def bake_floor_colour(out_dir, S, size=4096, samples=4):
     print('baked floor colour', flush=True)
 
 
-def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('lightmap', 'floor')):
+def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('lightmap', 'floor'), denoise='oidn'):
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
     _drop_dynamic()
@@ -244,7 +291,8 @@ def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('li
     _select_only([shell], shell)
     print('baking', size, 'x', size, 'at', samples, 'samples', flush=True)
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, use_clear=True, target='IMAGE_TEXTURES')
-    _denoise(img)
+    if denoise == 'blur':
+        _denoise(img)
 
     # half-float EXR, compressed (lossless ZIP): a few MB instead of 64
     ims = sc.render.image_settings
@@ -252,7 +300,10 @@ def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('li
     ims.color_depth = '16'
     ims.color_mode = 'RGB'
     ims.exr_codec = 'ZIP'
-    img.save_render(os.path.join(os.path.abspath(out_dir), 'lightmap.exr'), scene=sc)
+    lm_path = os.path.join(os.path.abspath(out_dir), 'lightmap.exr')
+    img.save_render(lm_path, scene=sc)
+    if denoise == 'oidn':
+        _oidn(shell, img, lm_path, size)
     # glTF: keep only the shell, with plain materials named after the room's materials (the browser
     # sets its own surfaces by these names; no textures travel in the file)
     for slot in shell.material_slots:
