@@ -176,6 +176,77 @@ def _denoise(img, iterations=3):
     img.pixels.foreach_set(px.ravel())
 
 
+def smooth_runs(shell, px, names=('Cornice', 'Skirting'), sigma=0.25, layer='lightmap'):
+    """smooth the light along the length of the mouldings. A moulding is a bundle of long facets only a
+    texel or two wide, which a denoiser sees as fine stripes and leaves noisy; but along its length the light
+    changes slowly, so each facet is averaged lengthwise (about `sigma` metres) and never across its edges.
+    px: the lightmap as (size, size, 3), changed in place."""
+    size = px.shape[0]
+    me = shell.data
+    uv = me.uv_layers[layer].data
+    moulding = [i for i, s in enumerate(shell.material_slots) if any(n in s.material.name for n in names)]
+    covered = np.zeros((size, size), dtype=bool)
+    touched = np.zeros((size, size), dtype=bool)
+    out = px.copy()
+    me.calc_loop_triangles()
+    tris = {}
+    for t in me.loop_triangles:
+        tris.setdefault(t.polygon_index, []).append(t)
+    for poly in me.polygons:
+        cells, points = [], []
+        for t in tris[poly.index]:
+            q = np.array([uv[l].uv[:] for l in t.loops]) * size - 0.5
+            p = np.array([me.vertices[v].co[:] for v in t.vertices])
+            x0, y0 = np.maximum(np.floor(q.min(0)).astype(int), 0)
+            x1, y1 = np.minimum(np.ceil(q.max(0)).astype(int), size - 1)
+            a, b = q[1] - q[0], q[2] - q[0]
+            det = a[0] * b[1] - a[1] * b[0]
+            if abs(det) < 1e-9 or x1 < x0 or y1 < y0:
+                continue
+            X, Y = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+            u = ((X - q[0][0]) * b[1] - (Y - q[0][1]) * b[0]) / det
+            v = ((Y - q[0][1]) * a[0] - (X - q[0][0]) * a[1]) / det
+            inside = (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1 + 1e-4)
+            cells.append(np.stack([Y[inside], X[inside]], 1))
+            points.append(p[0] + u[inside][:, None] * (p[1] - p[0]) + v[inside][:, None] * (p[2] - p[0]))
+        if not cells:
+            continue
+        c, p = np.concatenate(cells), np.concatenate(points)
+        covered[c[:, 0], c[:, 1]] = True
+        if poly.material_index not in moulding or not len(c):
+            continue
+        vs = [me.vertices[i].co for i in poly.vertices]
+        run = max((vs[i] - vs[i - 1] for i in range(len(vs))), key=lambda e: e.length)
+        length = run.length
+        d = np.array(run.normalized())
+        w = np.array(poly.normal.cross(run.normalized()))
+        texel = 0.017
+        t, s = p @ d, p @ w
+        ti, si = np.round((t - t.min()) / texel).astype(int), np.round((s - s.min()) / texel).astype(int)
+        sums = np.zeros((si.max() + 1, ti.max() + 1, 4))
+        np.add.at(sums, (si, ti), np.concatenate([px[c[:, 0], c[:, 1]], np.ones((len(c), 1))], 1))
+        sg = max(min(sigma, length / 8) / texel, 0.5)
+        r = int(3 * sg)
+        k = np.exp(-0.5 * (np.arange(-r, r + 1) / sg) ** 2)
+        pad = np.pad(sums, ((0, 0), (r, r), (0, 0)))
+        sm = np.stack([np.stack([np.convolve(pad[i, :, j], k, 'valid') for j in range(4)], 1) for i in range(len(pad))])
+        out[c[:, 0], c[:, 1]] = sm[si, ti, :3] / np.maximum(sm[si, ti, 3:], 1e-6)
+        touched[c[:, 0], c[:, 1]] = True
+    # refill the margin round those facets, so nothing noisy is blended back in at their edges
+    fill = touched.copy()
+    for _ in range(4):
+        num, den = np.zeros_like(out), np.zeros((size, size, 1))
+        for ax, sh in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            f = np.roll(fill, sh, ax)[..., None]
+            num += np.roll(out, sh, ax) * f
+            den += f
+        new = (den[..., 0] > 0) & ~fill & ~covered
+        out[new] = (num / np.maximum(den, 1))[new]
+        fill |= new
+    px[...] = out
+    return touched
+
+
 def _oidn(shell, light, lm_path, size):
     """denoise the raw bake with Open Image Denoise, guided by each texel's surface direction (baked
     here in a few seconds), so the light is smoothed along a wall but never across a corner"""
@@ -206,8 +277,7 @@ def _oidn(shell, light, lm_path, size):
         os.replace(lm_path, raw)
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'denoise_lightmap.py')
         subprocess.run([sys.executable, script, raw, nrm, lm_path], check=True)
-    # OIDN leaves grain on curved mouldings (their surface direction changes every texel, which it
-    # reads as detail): the island-aware blur (as before OIDN) cleans that up; on flat walls it changes nothing visible
+    # OIDN leaves grain on the mouldings: smooth those along their length, then a small blur within islands
     den = bpy.data.images.load(lm_path)
     d = np.empty(size * size * 4, dtype=np.float32)
     den.pixels.foreach_get(d)
@@ -215,6 +285,9 @@ def _oidn(shell, light, lm_path, size):
     light.pixels.foreach_get(px)
     px = px.reshape(-1, 4)
     px[:, :3] = d.reshape(-1, 4)[:, :3]
+    rgb = px[:, :3].reshape(size, size, 3).astype(np.float64)
+    smooth_runs(shell, rgb)
+    px[:, :3] = rgb.reshape(-1, 3)
     light.pixels.foreach_set(px.ravel())
     _denoise(light, iterations=3)
     light.save_render(lm_path, scene=sc)

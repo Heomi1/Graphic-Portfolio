@@ -21,7 +21,7 @@ import sys
 
 import bpy  # first: it makes bmesh and mathutils importable
 import bmesh
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 # ---- the site's constants (src/gallery/scene.js) ----
 ROOM_H = 4.6
@@ -623,39 +623,46 @@ def build_neighbours(S, doors, mats, energy, ies_dir):
 
 
 # ---------- frames and works ----------
-FRAMES = {
-    'gilded-classic': ([(0.06, 0.05, 0.012, 'gold'), (0.016, 0.036, 0.005, 'goldDeep')], 0),
-    'gilded-ornate': ([(0.03, 0.06, 0.01, 'gold'), (0.06, 0.052, 0.008, 'gold'), (0.018, 0.04, 0.005, 'goldDeep')], 0),
-    'oak-thin': ([(0.022, 0.038, 0.002, 'oak')], 0),
-    'oak-wide': ([(0.055, 0.04, 0.004, 'darkOak'), (0.012, 0.03, 0.002, 'oak')], 0),
-    'black-thin': ([(0.018, 0.035, 0.0015, 'black')], 0),
-    'white-gallery': ([(0.024, 0.04, 0.002, 'white')], 0.07),
-    'none': ([], 0),
-}
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'gallery', 'frame-profiles.json')) as _f:
+    FRAMES = json.load(_f)  # cross-sections in mm, made by make_frame_profiles.py
 
 
 def build_work(i, wk, media_dir, mats):
-    rings, mat_w = FRAMES.get(wk['frame'], FRAMES['gilded-classic'])
-    if wk.get('matCm') is not None:
-        mat_w = wk['matCm'] / 100
+    """a framed picture, its frame swept from the same cross-sections as the site's (frame-profiles.json)"""
+    prof = FRAMES.get(wk['frame'], FRAMES['gilded-classic'])
+    mount = wk['matCm'] / 100 if wk.get('matCm') is not None else prof['mat'] / 1000
     iw, ih = wk['sizeCm']['w'] / 100, wk['sizeCm']['h'] / 100
     standoff = 0.012
     parent = bpy.data.objects.new(f'work{i}', None)
     bpy.context.scene.collection.objects.link(parent)
-    w, h = iw + 2 * mat_w + 2 * sum(r[0] for r in rings), ih + 2 * mat_w + 2 * sum(r[0] for r in rings)
-    for k, (rw, rd, rb, rm) in enumerate(rings):
-        ob = ring(f'work{i}.ring{k}', w, h, w - 2 * rw, h - 2 * rw, rd, mats[rm], rb)
-        ob.location.y = -standoff
+    width = max([p[0] for part in prof['parts'] for p in part['pts']] or [0]) / 1000
+    w, h = iw + 2 * (mount + width), ih + 2 * (mount + width)
+    rect = lambda a, b: [(-a / 2, -b / 2), (a / 2, -b / 2), (a / 2, b / 2), (-a / 2, b / 2)]  # its left is inwards
+    for k, part in enumerate(prof['parts']):
+        ob = sweep(f'work{i}.part{k}', rect(w, h), [(x / 1000, z / 1000) for x, z in part['pts']],
+                   lambda a, b, z: Vector((a, -standoff - z, b)), True, mats[part['mat']])
         ob.parent = parent
-        w -= 2 * rw; h -= 2 * rw
-    recess = min(r[1] for r in rings) * 0.55 if rings else 0.022
-    ow, oh = iw + 2 * mat_w, ih + 2 * mat_w
+    if prof.get('beads'):
+        bd = {k: v / 1000 for k, v in prof['beads'].items()}
+        bm = bmesh.new()
+        for hx, hy, axis in ((w / 2, h / 2, 0), (h / 2, w / 2, 1)):
+            run = 2 * (hx - bd['x'])
+            n = round(run / bd['pitch'])
+            for sgn in (-1, 1):
+                for j in range(n):
+                    u, v = -run / 2 + (j + 0.5) * run / n, sgn * (hy - bd['x'])
+                    a, b = (u, v) if axis == 0 else (v, u)
+                    bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=bd['r'],
+                                              matrix=Matrix.Translation((a, -standoff - bd['z'], b)))
+        add_obj(f'work{i}.beads', bm, mats['gold'], smooth=True).parent = parent
+    recess = prof['picture'] / 1000
+    ow, oh = iw + 2 * mount, ih + 2 * mount
     back = box(f'work{i}.back', -ow / 2, ow / 2, -standoff - recess, -standoff, -oh / 2, oh / 2,
-               mats['canvasSide'] if not rings else (mats['mat'] if mat_w else mats['back']))
+               mats['canvasSide'] if not prof['parts'] else (mats['mat'] if mount else mats['back']))
     back.parent = parent
-    if mat_w:
-        m = ring(f'work{i}.mat', ow, oh, iw, ih, 0.003, mats['mat'], 0.0012)
-        m.location.y = -standoff - recess
+    if mount:  # a 3 mm mount board, its window cut at 45 degrees
+        m = sweep(f'work{i}.mat', rect(ow, oh), [(0, 0.003), (mount - 0.003, 0.003), (mount, 0)],
+                  lambda a, b, z: Vector((a, -standoff - recess - z, b)), True, mats['mat'])
         m.parent = parent
     bm = bmesh.new()
     uvl = bm.loops.layers.uv.new('UVMap')
@@ -830,7 +837,7 @@ def main():
         'dark': mat_simple('Skirting', hex_lin('#2b2521'), 0.45),
         'stone': mat_simple('Stone', hex_lin('#bdb6aa'), 0.35),
         'floor': mat_wood('Parquet', ['#5e4433', '#6d4f3a', '#7a5a41', '#6a4c38', '#563d2d'], rough=0.38, coat=0.4),
-        'gold': mat_gilding('Gold', '#d9b16a', 0.28),
+        'gold': mat_gilding('Gold', '#f0c583', 0.3),
         'goldDeep': mat_gilding('GoldDeep', '#b08a44', 0.4),
         'oak': mat_wood('Oak', ['#b98d5c', '#c49866', '#ad8253'], rough=0.55, coat=0.1, grain_scale=(6, 60, 1)),
         'darkOak': mat_wood('DarkOak', ['#6e4a2c', '#7d5633', '#62412a'], rough=0.5, coat=0.15, grain_scale=(6, 60, 1)),

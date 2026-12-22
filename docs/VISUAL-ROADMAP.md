@@ -307,6 +307,25 @@ A room's `room.txt` gets a `REBAKE` setting (true or false):
 - Before/after: `docs/renders/a6-denoise/`.
 
 
+### A7: works, colour and cornice in the browser (owner: "the frames and the pictures ... are unacceptably flat")
+
+- **Frames** (`src/gallery/frames3d.js`): real moulding cross-sections swept round each picture, with
+  shading in the hollows, gilding with leaf laps and worn edges, and scanned oak. All seven styles are
+  done, at the same widths as before. The cross-sections are in `frame-profiles.json` (made by
+  `make_frame_profiles.py`) and Blender builds its frames from the same file.
+- **Pictures:** brush relief for oils and a faint paper surface for watercolours, worked out from the
+  photograph. It bends the light only; the colours are untouched.
+- **Light on the works** (`src/gallery/museum-light.js`): the washers' light was only in the walls'
+  lightmap, so works were about three times too dark. Their materials now add it themselves, take the
+  bounced light from the wall behind, and reflect the room. The spotlight has the strength (61.8 cd) and
+  beam shape measured in Blender. Frame shadows are calculated exactly rather than from a shadow map.
+- **Colour:** Blender's camera white balance is applied before tone mapping, and the walls use the
+  scanned plaster.
+- **Cornice:** the light is smoothed along each moulding's length. New bakes do it themselves;
+  `smooth_lightmap.py` did it for room 1 without a re-bake.
+- B3 should use these modules in the site; most of B6's frame and canvas work is therefore done.
+- Before/after: `docs/renders/a7-works/`.
+
 ## Stage B plan (owner's decisions, December 2026)
 
 Decisions:
