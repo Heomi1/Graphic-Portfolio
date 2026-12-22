@@ -150,16 +150,7 @@ renders, not yet in the site.
 | A4 | Lighting: ceiling fill, 3000 K spotlights, colour-true view transform (1.2) | high | medium |
 | A5 | Bake: lightmap + AO per room variant, preview renders from the site's cameras (1.5) | very high | large |
 
-**Stage B: integrate into the site (next session).**
-
-| Step | What | Visible gain | Effort |
-|---|---|---|---|
-| B1 | Screenshot harness, quality tiers, asset pipeline, loading screen (0.x) | none (foundation) | small |
-| B2 | Load the baked shells; real-time spotlights on the works | very high | medium |
-| B3 | Post-processing + AO + Neutral tone mapping (1.1) | high | small |
-| B4 | Environment map, floor reflections (1.3–1.4) | medium | small–medium |
-| B5 | Glass, canvas, frames (3.x) | medium | medium |
-| later | Details, props, motion, room sizes, laylight (2.5–2.7, 4, 5) | medium | ongoing |
+**Stage B: integrate into the site.** Planned in detail below ("Stage B plan").
 
 ## Progress
 
@@ -314,3 +305,100 @@ A room's `room.txt` gets a `REBAKE` setting (true or false):
   still runs after OIDN: it smooths the cornice and changes nothing visible on the flat walls.
   `--bake-denoise oidn` (the default) does both; `blur` keeps the old filter alone.
 - Before/after: `docs/renders/a6-denoise/`.
+
+
+## Stage B plan (owner's decisions, December 2026)
+
+Decisions:
+- **Rollout behind a switch.** The new rooms appear only with `?baked=1` in the address, room 1
+  first, then the others. They are switched on for everyone once every room looks right. The old
+  rooms stay in the code as a fallback until then.
+- **Phones get the same quality as computers.** The opening scene's glass card doubles as the
+  loading screen and shows the progress.
+- **The foyer is modelled and baked too,** like the rooms.
+- **REBAKE comes last.** Works, frames and their spotlights stay live in every room through
+  Stage B. The full-bake option and its GitHub Action are the final step.
+
+What the site has today, which the plan has to fit:
+- 5 rooms in a snake, all the same size (`S` = the largest any room needs) and height (4.6 m).
+- A foyer outside room 1: 6 m high, with the entrance facade, the intro text, the portrait and
+  the signature.
+- Each room differs in its doors (entry west, exit on another wall; the last room's exit wall
+  holds the thank-you note). Each room is therefore baked on its own.
+- Lighting is ACES tone mapping, a few shadow-casting spotlights that follow the visitor, and
+  "painted" light pools on the walls.
+
+### Steps
+
+| Step | What | Visible gain | Effort |
+|---|---|---|---|
+| B1 | Foundation: asset pipeline, lightmap format, `?baked=1` switch, site-vs-Blender screenshot check | none yet | small–medium |
+| B2 | Bake all 5 rooms (layouts read from the site, about 40 min each, run in the background) | none yet | small (mostly waiting) |
+| B3 | Room shells in the site: lightmaps, scanned materials, Neutral tone mapping, live works and spots matched to Blender | very high | medium–large |
+| B4 | Floor reflections per room, glass-card loading screen, rooms loaded as you walk | high | medium |
+| B5 | Foyer: model in Blender (facade, intro wall, portrait wall), bake, bring into the site | high | medium–large |
+| B6 | Frames, glass and canvas closer to the Blender renders; light post-processing | medium | medium |
+| B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
+| B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
+
+### B1: foundation
+- **Serving the files.** `assets/baked/` is not served by the site today. The build will copy
+  each room's files into `public/baked/` with a content hash in each name, listed in a manifest
+  that `gallery.json` points to. This matters: `vercel.json` caches `/assets/*` for a year, so
+  without new names a re-bake would never reach visitors.
+- **Lightmap format.** The EXR is 10 MB a room, about 60 MB with the foyer. I'll measure and
+  compare RGBM in lossless WebP or PNG (8-bit with a brightness scale, about 2–3 MB) against
+  half-float KTX2. Whichever keeps the light pools free of banding at the smallest size wins.
+- **Floor colour.** Every room has the same floor, so the 3.7 MB oak image is shared, not
+  repeated per room.
+- **Screenshot check.** The browser views beside the Blender renders, as in A5, run for every
+  room. This is how each later step is judged.
+
+### B2: bake all rooms
+- `extract-layout.cjs` reads every room's layout and cameras, not just room 1's.
+- Bake each room's shell (OIDN, 2048, 256 samples), its floor and its door layout. This runs
+  about 3½ hours in the background. The neighbouring rooms' light through the doors is part of
+  each bake.
+
+### B3: room shells in `scene.js` (behind `?baked=1`)
+- Replace the code-built walls, ceiling, floor, skirting, cornice and door surrounds with each
+  room's `shell.glb` and its lightmap. Apply the scanned plaster, oak and marble textures.
+- Tone mapping switches from ACES to Neutral with exposure 2^0.2, as in Blender, so the
+  paintings' colours match the renders.
+- Works, frames and labels stay as they are. The painted pools and the spotlights that follow the
+  visitor are recalibrated to the Blender pool brightness (the painting about 1.8× the wall),
+  checked by measuring screenshots.
+- Doorways show the next room's real shell instead of black.
+
+### B4: reflections, loading, memory
+- The box-projected floor reflections from the preview, one capture per room.
+- **Loading screen:** the opening scene's glass card shows the progress while the foyer and room
+  1 load. The other rooms load in the background while the visitor reads the intro.
+- **Memory:** a 2048 lightmap takes about 32 MB of graphics memory. Since phones get full
+  quality, only the current room and its neighbours keep theirs on the GPU, and the rest are
+  released, so 6 rooms never sit in memory at once.
+
+### B5: the foyer
+- Model the foyer in Blender as A1–A4 did for room 1: the 6 m volume, the entrance facade with
+  its stone and mouldings, the intro text wall, the portrait and signature wall, and its own
+  lighting design (a higher space, likely a softer wash and a feature light on the portrait).
+- Bake it, bring it into the site the same way, and compare with renders.
+
+### B6: details
+- Frames: profiles and gilding closer to Blender's, glass with a faint reflection on the works
+  that have it, canvas texture on unglazed paintings.
+- Light post-processing only where it helps the paintings: subtle ambient occlusion at the
+  frames, no bloom on the works.
+
+### B7: release
+- Check on a phone, a tablet and a computer: load time on 4G, frame rate, memory.
+- Switch `?baked=1` on for everyone, and remove the old room code once it has been live a while.
+
+### B8: REBAKE (last)
+- As decided above: `REBAKE: true` in a room's `room.txt`, a fingerprint per baked room, and a
+  GitHub Action that bakes changed rooms and commits them so Vercel deploys them.
+
+### Open points, to settle as they come up
+- Room sizes set by the author (decided earlier: later, not in Stage B). Every size and door
+  layout is its own bake.
+- What the foyer looks like: B5 starts with a few Blender sketches for the owner to choose from.
