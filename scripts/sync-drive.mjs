@@ -64,8 +64,10 @@ async function failure(step, res) {
 export async function accessToken(env = process.env) {
   const oidc = env.VERCEL_OIDC_TOKEN;
   if (!oidc) throw new Error('VERCEL_OIDC_TOKEN is missing: turn on OIDC Federation in the Vercel project (Settings → Security), then redeploy.');
-  const provider = `//iam.googleapis.com/projects/${env.GCP_PROJECT_NUMBER.trim()}/locations/global/workloadIdentityPools/`
-    + `${env.GCP_WORKLOAD_IDENTITY_POOL_ID.trim()}/providers/${env.GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID.trim()}`;
+  // values pasted with quotes or spaces round them still work
+  const v = (k) => env[k].trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  const provider = `//iam.googleapis.com/projects/${v('GCP_PROJECT_NUMBER')}/locations/global/workloadIdentityPools/`
+    + `${v('GCP_WORKLOAD_IDENTITY_POOL_ID')}/providers/${v('GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID')}`;
 
   // 1. Security Token Service: the Vercel token for a federated Google token
   const sts = await fetch(STS, {
@@ -80,11 +82,13 @@ export async function accessToken(env = process.env) {
       subjectTokenType: 'urn:ietf:params:oauth:token-type:jwt',
     }),
   });
-  if (!sts.ok) throw await failure('Google token exchange (check the pool provider: issuer, allowed audience, attribute condition)', sts);
+  // the provider's name goes into the message: comparing it with the one Google Cloud shows is the usual fix
+  if (!sts.ok) throw await failure(`Google token exchange with provider ${provider} (check that this is the provider's full name, `
+    + 'with the project NUMBER, and that pool and provider are active; then its issuer, allowed audience and attribute condition)', sts);
   const federated = (await sts.json()).access_token;
 
   // 2. IAM Credentials: the federated token for a short-lived token of the service account
-  const email = env.GCP_SERVICE_ACCOUNT_EMAIL.trim();
+  const email = v('GCP_SERVICE_ACCOUNT_EMAIL');
   const sa = await fetch(`${IAM_CREDENTIALS}/projects/-/serviceAccounts/${email}:generateAccessToken`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${federated}` },
