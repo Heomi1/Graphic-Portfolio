@@ -1,4 +1,4 @@
-# Handoff: version 1 → version 2
+# Handoff: version 1 → version 2 → version 3
 
 Read this first when picking the project up in a new session.
 
@@ -110,10 +110,56 @@ See `README.md` for the folder format, `info.txt` fields and the code map.
   once the visitor turns: the turned view stands across the room and looks back about 125°, taking
   in the side wall's doorway, the works beside the entrance and the entrance doorway. All floor points are 10% more transparent than before (0.65, 0.9 on hover).
 - F1 toggles a clean view (`body.clean`): header, bottom bar, hints and turn arrows hidden.
+- Version 2 review clean-up:
+  - the scene draws only when the picture changes (camera, fading light, a newly loaded image or
+    text); standing still it draws nothing, and the floor points' pulse is drawn at a third of the
+    frame rate;
+  - large images are swapped back to previews once the visitor is more than one work away, so
+    phones don't run out of graphics memory;
+  - Q / E turn from the keyboard;
+  - the content build caches encoded images by content hash (`node_modules/.cache/gallery-media`);
+  - removed: the unused plank-floor texture, the unused load-progress callback and the `room.txt`
+    wall colour (never shown); one door-casing helper; `focused` now derives from `zoom`; the page's
+    turn arrows use the scene's `turnAvailable`.
+- Not done (owner's choice): automated tests in the repository; the Playwright checks used during
+  development were kept outside it.
 - The scene's reflection environment turns with the camera, so the polished floor never mirrors its
   bright panel as a white glare, whichever way a room faces.
 - `window.__gallery` also has `mode` ('foyer' | 'overview' | 'wall' | 'signoff'), `toOverview()`,
   `spaces` (rooms, each with `walls`), `regionOf(pos)`.
+
+## v3: click-first navigation
+
+Decisions made with the owner at the start of v3:
+
+- Clicks are the main way round. Scrolling (wheel, trackpad, swipe, arrow keys) only slides along the
+  walls: from work to work, turning at the corners (as in v2), and looping round the room. A wall
+  without works can't be slid along: the slide stops at its corner (owner's choice), so a room with
+  an empty wall has two ends. It never leaves the room. Scrolling in the middle of a room does nothing.
+  Scrolling during a close look walks on to the next work, standing back.
+- In each room the visitor stands in its middle (`facing` 0–3 in `scene.js`, the wall faced; the old
+  doorway view and the 125° `turn` are gone). Turns are 90° on the spot, only in the middle: the side
+  arrows (clickable on every device now; the edge dwell is removed), ← / →, Q / E, or a sideways swipe
+  on phones. At a wall the arrows are hidden and the keys do nothing: go back to the middle first.
+- On narrow (portrait) screens a turn is 30°, not 90° (owner's choice): from the middle a phone sees
+  only part of a wall, so whole-wall turns skipped the works at the sides. The view is kept as
+  `heading` (degrees clockwise from the west wall); `facing` is the nearest wall. Going back to a
+  wide screen squares up to the nearest wall.
+- Entering a room (from the entrance or another room, either way) puts the visitor in its middle,
+  facing the far wall (`MAIN_WALL`, opposite the entrance).
+- At a wall, Esc (or the "Middle of the room" button, formerly "Room view") goes back to the middle,
+  facing the wall the visitor was at (`toMiddle`).
+- Floor points stay for the works on all four walls, plus one in each doorway. The doorway openings
+  can be clicked too (invisible panes in `doorways`). Room 1's entrance has a point just outside, in
+  the entrance hall: from the entrance it leads in, from room 1 back out.
+- The entrance view now takes in the doorway; a click on it (or Enter) goes in. On phones the entrance
+  is three parts (name, photo, doorway), slid between like a wall.
+- The opening scene's grid of works is removed (owner's choice): just the glass card on a dark
+  background with a faint warm glow, and the first scroll / swipe / click / Enter opens the gallery
+  at the entrance. Scrolling back does nothing. `intro.js` is now only the card.
+- The bottom bar's ‹ › still step through all stops in a line (entrance, room middle, works, next room…).
+- `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
+  `turnZone` are gone.
 
 ## Open items / v2 candidates
 

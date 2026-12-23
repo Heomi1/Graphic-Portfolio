@@ -381,6 +381,8 @@ What the site has today, which the plan has to fit:
 - **Bakes run in passes** of 32 samples (about 4 minutes each on 4 cores, 8 passes a room). Progress is
   saved after each, so an interrupted bake carries on when the same command is run again.
 - Pictures of the site: `docs/renders/b3-site/`.
+- **Navigation** is version 3 from `main`: the middle of each room, 90° turns (30° on phones), Q / E.
+  Like the rest of the site, baked rooms are drawn only when something changes.
 - **Still to do:** the entrance hall keeps its old look, only brightened to match (B5); tests on real
   phones and computers (B7); decoding the lightmaps off the main thread if B7 shows a stutter.
 

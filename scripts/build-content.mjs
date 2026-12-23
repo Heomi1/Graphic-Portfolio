@@ -11,8 +11,8 @@
 //   The NN number decides the order.
 
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { createHash } from 'node:crypto';
+import path from 'node:path';
 import sharp from 'sharp';
 import { parseInfo, parseSize, slugify, splitOrderName } from './parse-info.mjs';
 
@@ -21,6 +21,9 @@ const CONTENT = path.join(ROOT, 'content');
 const OUT_MEDIA = path.join(ROOT, 'public', 'media');
 const OUT_BAKED = path.join(ROOT, 'public', 'baked');
 const OUT_JSON = path.join(ROOT, 'src', 'generated', 'gallery.json');
+// encoded images, kept between builds by their source's content hash (Vercel keeps node_modules
+// between builds), so a build only encodes new or changed images
+const CACHE = path.join(ROOT, 'node_modules', '.cache', 'gallery-media');
 
 const IMAGE_RE = /\.(jpe?g|png|webp|tiff?)$/i;
 const INFO_RE = /^(info|description)(\.(txt|md))?$/i;
@@ -52,19 +55,31 @@ async function findFile(dir, re) {
   return hit ? path.join(dir, hit.name) : null;
 }
 
+const wallColour = (v) => (/^#?[0-9a-f]{6}$/i.test((v || '').trim()) ? `#${v.trim().replace('#', '')}` : null);
+
+async function exists(file) {
+  try { await fs.access(file); return true; } catch { return false; }
+}
+
 async function processImage(src, outBase) {
   await fs.mkdir(path.dirname(path.join(OUT_MEDIA, outBase)), { recursive: true });
-  const img = sharp(src).rotate(); // respect EXIF orientation
-  const meta = await img.metadata();
-  const portraitSwap = (meta.orientation ?? 1) >= 5;
+  await fs.mkdir(CACHE, { recursive: true });
+  const bytes = await fs.readFile(src);
+  const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 16);
+  const meta = await sharp(bytes).metadata();
+  const portraitSwap = (meta.orientation ?? 1) >= 5; // EXIF-rotated: width and height swap
   const width = portraitSwap ? meta.height : meta.width;
   const height = portraitSwap ? meta.width : meta.height;
   const write = async (px, suffix, quality) => {
     const rel = `${outBase}-${suffix}.webp`;
-    await sharp(src).rotate()
-      .resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality })
-      .toFile(path.join(OUT_MEDIA, rel));
+    const cached = path.join(CACHE, `${hash}-${px}-${quality}.webp`);
+    if (!(await exists(cached))) {
+      await sharp(bytes).rotate()
+        .resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality })
+        .toFile(cached);
+    }
+    await fs.copyFile(cached, path.join(OUT_MEDIA, rel));
     return `/media/${rel}`;
   };
   const preview = await write(PREVIEW_PX, 'preview', 78);
@@ -96,7 +111,7 @@ async function buildWork(dir, roomSlug) {
     const aspect = image.width / image.height;
     size = aspect >= 1 ? { w: 60, h: 60 / aspect } : { w: 60 * aspect, h: 60 };
   }
-  const wall = /^#?[0-9a-f]{6}$/i.test((info.wall || '').trim()) ? `#${info.wall.trim().replace('#', '')}` : null;
+  const wall = wallColour(info.wall);
 
   return {
     id: slug,
@@ -191,7 +206,6 @@ async function main() {
     const room = {
       id: roomSlug,
       title: { en: info.title_en || name, uk: info.title_uk || info.title_en || name },
-      wall: /^#?[0-9a-f]{6}$/i.test((info.wall || '').trim()) ? `#${info.wall.trim().replace('#', '')}` : null,
       works: [],
     };
     for (const sub of await listDir(dir)) {
@@ -203,7 +217,7 @@ async function main() {
   }
   if (loose.works.length) rooms.unshift(loose);
 
-  const data = { generatedAt: new Date().toISOString(), about: await buildAbout(), rooms };
+  const data = { about: await buildAbout(), rooms };
   await fs.mkdir(path.dirname(OUT_JSON), { recursive: true });
   await fs.writeFile(OUT_JSON, JSON.stringify(data, null, 2));
   await buildBaked();

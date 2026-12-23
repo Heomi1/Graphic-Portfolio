@@ -89,19 +89,17 @@ body.walked:not(.focused) .hint { opacity: 0; }
 }
 .toast.show { opacity: 1; }
 
-/* turn arrows: a cue at the screen edge on PC, tappable buttons on phones */
+/* turn arrows at the screen edges, in the middle of a room: click / tap to turn a quarter */
 .turn {
   position: fixed; top: 50%; z-index: 2; width: 44px; height: 64px; margin-top: -32px; padding: 10px;
   border: 0; border-radius: 999px; background: rgba(20, 17, 14, 0.35); color: var(--ink);
-  opacity: 0; transition: opacity 0.3s; pointer-events: none;
+  opacity: 0.55; transition: opacity 0.3s, background 0.3s; cursor: pointer;
 }
+.turn[hidden] { display: block; opacity: 0; pointer-events: none; }
+.turn:hover, .turn:focus-visible { opacity: 0.9; background: rgba(20, 17, 14, 0.55); }
 .turn.left { left: 10px; }
 .turn.right { right: 10px; }
 .turn svg { width: 100%; height: 100%; }
-.turn.cue { opacity: 0.85; }
-@media (hover: none) {
-  .turn:not([hidden]) { opacity: 0.55; pointer-events: auto; }
-}
 
 /* F1: a clean view, without menus, hints or arrows */
 body.clean .topbar, body.clean .bottombar, body.clean .hint, body.clean .turn {
@@ -183,27 +181,19 @@ body.loading-rooms .loader i { width: 220px; background: linear-gradient(90deg, 
 /* when the opening card takes over, the loader just fades from black, without its own lettering */
 .loader.quiet > * { opacity: 0; transition: opacity 0.25s; }
 
-/* ---------- opening scene: glass card over a blurred grid of works ---------- */
+/* ---------- opening scene: a glass card on a dark background ---------- */
 .intro {
   position: fixed; inset: 0; z-index: 4; overflow: hidden; background: #0c0b0a;
-  touch-action: none; transition: opacity 1.2s ease, transform 1.3s cubic-bezier(0.5, 0, 0.2, 1);
+  touch-action: none; cursor: pointer; transition: opacity 1.2s ease, transform 1.3s cubic-bezier(0.5, 0, 0.2, 1);
 }
 .intro[hidden] { display: none; }
-.intro-grid {
-  position: absolute; inset: calc(var(--gap) * -1) 0; display: flex; gap: var(--gap); padding: 0 var(--gap);
-  filter: blur(20px) brightness(0.62) saturate(0.95); transform: scale(1.08);
-  transition: filter 1.4s ease, transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.intro-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
-.intro-tile {
-  display: block; width: 100%; padding: 0; overflow: hidden; border-radius: 3px; flex: none;
-  background: #1d1a17; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: none;
-  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.5s, filter 0.5s;
-}
-.intro-tile img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+/* a little warm light in the dark, low and soft, so the glass has something to catch */
 .intro-shade {
-  position: absolute; inset: 0; pointer-events: none; transition: opacity 1.4s ease;
-  background: radial-gradient(ellipse 90% 80% at 50% 50%, rgba(12, 11, 10, 0.15), rgba(12, 11, 10, 0.75));
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(38% 46% at 30% 36%, rgba(176, 132, 88, 0.22), transparent 70%),
+    radial-gradient(34% 42% at 72% 68%, rgba(120, 96, 140, 0.16), transparent 70%),
+    radial-gradient(ellipse 90% 80% at 50% 50%, transparent, rgba(6, 5, 4, 0.7));
 }
 
 .glass-card {
@@ -261,24 +251,6 @@ body.loading-rooms .glass-progress { opacity: 1; }
 body.loading-rooms .glass-cue::after { animation: none; opacity: 0; }
 @keyframes cue { 0% { transform: scaleY(0); opacity: 0; } 40% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1) translateY(10px); opacity: 0; } }
 
-.intro-hint {
-  position: absolute; left: 50%; bottom: calc(var(--pad) + 10px); transform: translate(-50%, 10px); margin: 0; z-index: 2;
-  font-size: 13px; letter-spacing: 0.03em; text-align: center; max-width: calc(100vw - 32px);
-  background: rgba(20, 17, 14, 0.6); padding: 8px 16px; border-radius: 18px;
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-  opacity: 0; pointer-events: none; transition: opacity 0.8s ease 0.5s, transform 0.8s ease 0.5s;
-}
-
-/* step 2: card gone, grid in focus */
-body.intro-step-grid .intro-grid { filter: blur(0) brightness(0.95) saturate(1); transform: scale(1); }
-body.intro-step-grid .intro-shade { opacity: 0.35; }
-body.intro-step-grid .glass-card { opacity: 0; transform: translate(-50%, -46%) scale(0.96); filter: blur(8px); pointer-events: none; }
-body.intro-step-grid .intro-tile { pointer-events: auto; cursor: zoom-in; }
-body.intro-step-grid .intro-tile:hover, body.intro-step-grid .intro-tile:focus-visible {
-  transform: translateY(-3px) scale(1.015); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6); outline-offset: 3px;
-}
-body.intro-step-grid .intro-hint { opacity: 1; transform: translate(-50%, 0); }
-
 /* step 3: stepping through into the gallery */
 body.intro-leaving .intro { opacity: 0; transform: scale(1.12); pointer-events: none; }
 body.intro-leaving .glass-card { opacity: 0; }
@@ -295,11 +267,9 @@ body:not(.in-intro) .bottombar, body:not(.in-intro) .hint { transition: opacity 
 @media (max-width: 720px) {
   .glass-card { width: 88vw; aspect-ratio: 4 / 5; max-height: 72vh; }
   .glass-mark { font-size: 10.5px; letter-spacing: 0.26em; }
-  .intro-hint { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .intro, .intro-grid, .glass-card, .intro-shade { transition-duration: 0.4s; }
-  .intro-grid { transform: none; }
+  .intro, .glass-card { transition-duration: 0.4s; }
   body.intro-leaving .intro { transform: none; }
   .glass-cue::after { animation: none; }
 }

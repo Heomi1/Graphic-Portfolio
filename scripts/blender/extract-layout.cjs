@@ -24,11 +24,11 @@ const { chromium } = require('playwright');
       const cams = {};
       const take = (name, stop) => { const v = g.viewFor(stop); cams[name] = { pos: loc(v.pos), look: loc(v.look), vfov: v.fov }; };
       const ov = g.stops[sp.stopIndex];
-      take('overview', ov);
-      g.turn = 1; take('overview-turned', ov); g.turn = 0;
+      g.facing = 1; take('overview', ov); // from the middle of the room: the far wall, then the wall to its right
+      g.facing = 2; take('overview-turned', ov); g.facing = 1;
       const ws = g.stops[mine[0].stopIndex];
       take('wall', ws);
-      g.focused = true; g.zoom = 1; take('close', ws); g.focused = false; g.zoom = 0;
+      g.zoom = 1; take('close', ws); g.zoom = 0;
       if (mine[1]) take('wall-middle', g.stops[mine[1].stopIndex]);
       // the last room's exit wall holds the thank-you note: no doorway there
       const doors = sp.last ? [3] : [...new Set([sp.exitWall, 3])].sort();

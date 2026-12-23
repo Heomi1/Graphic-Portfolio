@@ -1,8 +1,8 @@
-// Turns wheel / trackpad / swipe / keyboard into "one step": along the walls, or between the
-// entrance, the room view and the walls.
+// Clicks are the main way round (see scene.js). Wheel / trackpad / swipe / arrow keys only slide along
+// the walls, from work to work; in the middle of a room a sideways swipe or ← / → turns instead.
 // Trackpads keep sending events after the fingers lift (inertia), so after each step
 // we ignore input until it goes quiet or a clearly new push starts.
-export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
+export function bindInput(el, gallery, { onActivity, onEscape } = {}) {
   let acc = 0;
   let lockUntil = 0;
   let lastTime = 0;
@@ -11,11 +11,10 @@ export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
   const LOCK_MS = 450;
   const NOTCH_LOCK_MS = 200;
 
+  // one scroll step: on to the next work along the wall (a close look steps back as it goes)
   const step = (dir) => {
     onActivity?.();
-    if (gallery.focused) { gallery.stepBack(); return; }
-    if (gallery.turn) { gallery.turnBy(-gallery.turn); return; } // turned: scroll faces ahead again
-    if (dir > 0) gallery.next(); else gallery.prev();
+    gallery.slide(dir);
   };
 
   el.addEventListener('wheel', (e) => {
@@ -57,9 +56,12 @@ export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
     const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
     const dt = performance.now() - touch.t;
     if (Math.max(Math.abs(dx), Math.abs(dy)) > 35) {
-      // swipe left (finger moves left) = walk right, like dragging the wall
-      const d = Math.abs(dx) >= Math.abs(dy) ? -dx : -dy;
-      step(Math.sign(d));
+      // swipe left (finger moves left) = walk right, like dragging the wall; in the middle of a room a
+      // sideways swipe turns the same way
+      const side = Math.abs(dx) >= Math.abs(dy);
+      const d = side ? -dx : -dy;
+      if (gallery.mode === 'overview') { if (side) { onActivity?.(); gallery.turnBy(Math.sign(d)); } }
+      else step(Math.sign(d));
     } else if (dt < 400) {
       onActivity?.();
       gallery.click(t.clientX, t.clientY);
@@ -77,7 +79,7 @@ export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
     down = null;
     if (moved < 6) { onActivity?.(); gallery.click(e.clientX, e.clientY); }
   });
-  // hover: cursor, floor-point highlight and, in the room view, a gentle parallax
+  // hover: cursor, floor-point highlight and, in the middle of a room, a gentle parallax
   let hoverQueued = false;
   el.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || hoverQueued) return;
@@ -85,30 +87,28 @@ export function bindInput(el, gallery, { onActivity, onEscape, onEdge } = {}) {
     requestAnimationFrame(() => {
       hoverQueued = false;
       el.style.cursor = gallery.pointerMove(e.clientX, e.clientY);
-      edge(gallery.turnZone(e.clientX));
     });
   });
-
-  // resting the cursor at a screen edge turns, after a short pause; an arrow shows it is coming
-  let edgeDir = 0, edgeTimer = 0;
-  const edge = (dir) => {
-    if (dir === edgeDir) return;
-    edgeDir = dir;
-    clearTimeout(edgeTimer);
-    onEdge?.(dir);
-    if (dir) edgeTimer = setTimeout(() => { edgeDir = 0; onEdge?.(0); onActivity?.(); gallery.turnBy(dir); }, 650);
-  };
-  el.addEventListener('pointerout', () => edge(0));
 
   window.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
     const k = e.key;
-    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { e.preventDefault(); step(1); }
+    const middle = gallery.mode === 'overview';
+    // in the middle of a room ← / → turn (like Q / E); elsewhere the arrows slide along the wall
+    if (middle && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); onActivity?.(); gallery.turnBy(k === 'ArrowLeft' ? -1 : 1); }
+    else if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { e.preventDefault(); step(1); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
     else if (k === 'Home') { onActivity?.(); gallery.go(0); }
     else if (k === 'End') { onActivity?.(); gallery.go(gallery.stops.length - 1); }
-    else if (k === 'Enter') { onActivity?.(); if (gallery.zoom < 2) gallery.zoomIn(); else gallery.setFocus(false); }
-    // Esc: step back one level from a close look first, then go to the room view
-    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.stepBack(); else if (gallery.turn) gallery.turnBy(-gallery.turn); else if (gallery.mode === 'wall') gallery.toOverview(); }
+    // Q / E by the physical key, so they work in any keyboard layout (Ukrainian: Й / У)
+    else if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.ctrlKey && !e.metaKey && !e.altKey) { onActivity?.(); gallery.turnBy(e.code === 'KeyQ' ? -1 : 1); }
+    else if (k === 'Enter') {
+      onActivity?.();
+      if (gallery.mode === 'foyer') gallery.enter();
+      else if (gallery.zoom < 2) gallery.zoomIn();
+      else gallery.setFocus(false);
+    }
+    // Esc: step back one level from a close look first, then back to the middle of the room
+    else if (k === 'Escape') { if (onEscape?.()) return; if (gallery.focused) gallery.stepBack(); else if (gallery.mode === 'wall') gallery.toMiddle(); }
   });
 }

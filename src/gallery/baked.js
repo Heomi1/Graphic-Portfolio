@@ -51,6 +51,7 @@ export class BakedRooms {
   constructor(assets, { roomH, trackOff, wallColour }) {
     Object.assign(this, assets, { roomH, trackOff, wallColour });
     this.rooms = [];
+    this.coarser = new Set(); // works back on their small image, whose fine relief can be let go
   }
 
   prepareRenderer(r) {
@@ -258,11 +259,13 @@ export class BakedRooms {
     m.map = texture;
     m.color.set(0xffffff);
     if (!old) this.setRelief(w, texture.image);
-    else w.reliefFrom = texture.image; // finer relief takes a moment to work out: done once the visitor stands still
+    else w.reliefFrom = texture.image; // new relief takes a moment to work out: done once the visitor stands still
+    if (old && level === 'preview' && w.fineRelief) this.coarser.add(w);
+    else this.coarser.delete(w);
     m.needsUpdate = true;
     old?.dispose();
     const room = this.rooms.find((r) => r.space === w.space);
-    if (level === 'preview' && --room.pending === 0) room.stale = true; // reflect the pictures too
+    if (!old && --room.pending === 0) room.stale = true; // reflect the pictures too
   }
 
   setRelief(w, image) {
@@ -273,14 +276,22 @@ export class BakedRooms {
   }
 
   // ---------- each frame ----------
-  /** here: the room the visitor is in (-1: the entrance hall) */
+  /** here: the room the visitor is in (-1: the entrance hall). Returns true if the picture has changed */
   update(scene, here, still, current) {
+    let changed = false;
     for (const r of this.rooms) {
       const seen = Math.abs(r.space.index - here) <= 2;
       r.space.group.visible = seen;
-      if (seen && (!r.env || r.stale)) { this.capture(scene, r); break; } // one a frame
+      if (seen && (!r.env || r.stale)) { this.capture(scene, r); changed = true; break; } // one a frame
     }
-    if (still && current?.reliefFrom) { this.setRelief(current, current.reliefFrom); current.reliefFrom = null; }
+    const w = !still ? null : current?.reliefFrom ? current : [...this.coarser][0];
+    if (w) {
+      if (w.reliefFrom) this.setRelief(w, w.reliefFrom);
+      w.reliefFrom = null;
+      w.fineRelief = !this.coarser.delete(w);
+      changed = true;
+    }
+    return changed;
   }
 
   // the room seen from its middle, for its polished floor, gilding and lamps to reflect

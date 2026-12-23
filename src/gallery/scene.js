@@ -11,6 +11,10 @@ import { createLabel, createWallText, SERIF, SANS } from './text.js';
 // wall: x runs left → right as seen by someone facing it, z points out of the wall into the room, y is up.
 // The entrance wall with the name and portrait is the outside of room 1's south wall, beside the door.
 // Every move is a walk.
+// Navigation (v3): in each room the visitor stands in the middle and faces one of its four walls, turning
+// 90° on the spot (30° on phones, which see only part of a wall). Clicking a work (or its floor point) walks up to it; at a wall, scroll slides from work
+// to work round the room, turning at the corners; Esc goes back to the middle. Rooms are changed by
+// clicking a doorway (or its floor point); entering a room puts the visitor in its middle, facing the far wall.
 const ROOM_H = 4.6;
 const FOYER_H = 6;
 const WALL_T = 0.3;
@@ -29,7 +33,10 @@ const STRIDE = 1.6; // metres per footstep, roughly (see planSteps)
 const MAX_SPEED = 3.2;        // m/s: long walks across the room don't turn into a rush
 const MARKER_OFF = 1.6;       // floor points sit this far out from their wall
 const FOV = 42;
-const OVERVIEW_HFOV = 78;     // horizontal field of view standing in the doorway
+const OVERVIEW_HFOV = 84;     // horizontal field of view standing in the middle of a room
+const MAIN_WALL = 1;          // the far wall, opposite the entrance: faced on entering a room
+const TURN_STEP = 90;         // degrees per turn in the middle of a room…
+const TURN_STEP_NARROW = 30;  // …and on narrow (portrait) screens, which see too little of a wall to skip whole walls
 
 // Unity-style critically damped spring: smooth, interruptible motion.
 function smoothDamp(cur, target, state, key, smoothTime, dt) {
@@ -73,23 +80,25 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn, baked = null }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn, baked = null }) {
     this.baked = baked; // BakedRooms, or null for the rooms built in code
     this.container = container;
     this.data = data;
     this.lang = lang;
     this.lowPower = lowPower;
-    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn };
+    this.cb = { onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn };
     this.works = [];       // placed works, in walking order
     this.spaces = [];      // the rooms, each with its four walls
     this.anchors = [];     // foyer, then per room its doorway view and works, then the thank-you note
     this.stops = [];       // anchors expanded for the current screen shape
     this.exhibits = [];    // things that get a spotlight
     this.markers = [];     // floor points
+    this.doorways = [];    // invisible click targets filling the doorways
     this.texts = [];       // redrawn on language change
     this.index = 0;
-    this.focused = false;
-    this.turn = 0; // -1 turned left, 1 turned right, 0 facing ahead
+    // in the middle of a room: the way the visitor faces, in degrees clockwise from the west wall
+    // (0 west, 90 north, 180 east, 270 south); whole walls on wide screens, 30° steps on narrow ones
+    this.heading = MAIN_WALL * 90;
     this.zoom = 0; // 0 standing back, 1 close (work + label), 2 closer (the painting fills the view)
     this.fadeToken = null;
     this.vel = {};
@@ -98,6 +107,9 @@ export class Gallery {
     this.parallax = { x: 0, y: 0 };
     this.path = [];        // doorways still to pass on the current walk
     this.markerFade = 0;
+    this.frameCount = 0;
+    this.needsRender = true; // something changed that the camera alone wouldn't show (a texture, text, light)
+    this.lastView = { pos: new THREE.Vector3(Infinity, 0, 0), quat: new THREE.Quaternion(), fov: 0 };
 
     this.initRenderer();
     this.initWorld();
@@ -451,10 +463,10 @@ export class Gallery {
       ], cx, 1.72, { width: SIGN_W, align: 'center' });
       this.emailMesh = email.mesh;
     }
-    const ex = this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
+    this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
     if (!this.baked) this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
     this.sign = { wall, x: cx, y: 2.0, size: SIGN_W - 0.6, meshes: [note.mesh, this.emailMesh].filter(Boolean) };
-    this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0, exhibit: ex });
+    this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0 });
   }
 
   // a wall from x0 to x1 (local) up to height h, with a doorway of width dw in its middle
@@ -465,15 +477,19 @@ export class Gallery {
     this.wallBox(wall, d0, d1, DOOR_H, h);
     this.skirting(wall, Math.max(x0, 0), d0);
     this.skirting(wall, d1, Math.min(x1, L));
-    // a dark casing round the opening
-    const casing = (w, ch, x, y) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, ch, 0.03), this.skirtingMat);
+    this.doorCasing(wall, d0, d1);
+  }
+
+  // a dark casing round a doorway from x0 to x1 (local)
+  doorCasing(wall, x0, x1) {
+    const piece = (w, h, x, y) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
       m.position.set(x, y, 0.015);
       wall.group.add(m);
     };
-    casing(0.07, DOOR_H + 0.07, d0 - 0.035, (DOOR_H + 0.07) / 2);
-    casing(0.07, DOOR_H + 0.07, d1 + 0.035, (DOOR_H + 0.07) / 2);
-    casing(dw + 0.14, 0.07, L / 2, DOOR_H + 0.035);
+    piece(0.07, DOOR_H + 0.07, x0 - 0.035, (DOOR_H + 0.07) / 2);
+    piece(0.07, DOOR_H + 0.07, x1 + 0.035, (DOOR_H + 0.07) / 2);
+    piece(x1 - x0 + 0.14, 0.07, (x0 + x1) / 2, DOOR_H + 0.035);
   }
 
   // walls, doorways, floor, ceilings, tracks and floor points
@@ -485,13 +501,13 @@ export class Gallery {
       for (const space of this.spaces) {
         this.occluders.push(this.baked.build(space, this.doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps));
       }
-      // outside room 1: the entrance facade, a skin just behind the baked wall, its opening hidden by the baked reveals
+      // outside room 1: the entrance facade, a skin well behind the baked wall, its opening hidden by the baked reveals
       const south = this.spaces[0]?.walls[3];
       if (south) {
         const L = south.length, d = DOOR_W / 2 + 0.02;
-        this.wallBox(south, -WALL_T, L / 2 - d, 0, FOYER_H, null, 0.02);
-        this.wallBox(south, L / 2 + d, L + WALL_T + FACADE_EXT, 0, FOYER_H, null, 0.02);
-        this.wallBox(south, L / 2 - d, L / 2 + d, DOOR_H + 0.02, FOYER_H, null, 0.02);
+        this.wallBox(south, -WALL_T, L / 2 - d, 0, FOYER_H, null, 0.2);
+        this.wallBox(south, L / 2 + d, L + WALL_T + FACADE_EXT, 0, FOYER_H, null, 0.2);
+        this.wallBox(south, L / 2 - d, L / 2 + d, DOOR_H + 0.02, FOYER_H, null, 0.2);
       }
     } else for (const space of this.spaces) {
       const first = space.index === 0;
@@ -579,11 +595,25 @@ export class Gallery {
     }
 
     // floor points: one in front of every work, and one in each doorway between rooms (seen from both
-    // rooms; it leads to the other one)
+    // rooms; it leads to the other one). Room 1's entrance has one just outside, in the entrance hall:
+    // from the entrance it leads in, from room 1 back out. (`null` stands for the entrance.)
     const spots = this.works.map((w) => ({ p: w.wall.toWorld(w.px, 0, MARKER_OFF), work: w, spaces: [w.space] }));
     for (const sp of this.spaces) {
       const next = this.spaces[sp.index + 1];
       if (next) spots.push({ p: this.doorPoint(sp, sp.exitWall, -WALL_T), spaces: [sp, next], door: (here) => (here === sp ? next : sp).stopIndex });
+    }
+    if (first) spots.push({ p: this.doorPoint(first, 3, -WALL_T - 1.1), spaces: [first, null], door: (here) => (here === first ? 0 : first.stopIndex) });
+    // the doorways themselves can be clicked too: an invisible pane in each opening, leading the same way
+    const pane = new THREE.PlaneGeometry(DOOR_W, DOOR_H);
+    for (const s of spots.filter((x) => x.door)) {
+      const [a, b] = s.spaces;
+      const wall = a.walls[b === null ? 3 : a.exitWall];
+      const m = new THREE.Mesh(pane, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      m.position.set(wall.length / 2, DOOR_H / 2, -WALL_T / 2);
+      m.visible = false; // never drawn; rays still find it
+      Object.assign(m.userData, { spaces: s.spaces, door: s.door });
+      wall.group.add(m);
+      this.doorways.push(m);
     }
     for (const { p, work, spaces, door } of spots) {
       const m = new THREE.Mesh(
@@ -614,14 +644,7 @@ export class Gallery {
     const doorL = -DOOR_W / 2 - ox, doorR = DOOR_W / 2 - ox; // the doorway, in this wall's coordinates
     this.skirting(foyer, -(S / 2 + WALL_T + FACADE_EXT) - ox, doorL);
     this.skirting(foyer, doorR, S / 2 + WALL_T - ox);
-    const casing = (w, h, x, y) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), this.skirtingMat);
-      m.position.set(x, y, 0.015);
-      foyer.group.add(m);
-    };
-    casing(0.07, DOOR_H + 0.07, doorL - 0.035, (DOOR_H + 0.07) / 2);
-    casing(0.07, DOOR_H + 0.07, doorR + 0.035, (DOOR_H + 0.07) / 2);
-    casing(DOOR_W + 0.14, 0.07, (doorL + doorR) / 2, DOOR_H + 0.035);
+    this.doorCasing(foyer, doorL, doorR);
 
     this.addText(foyer, (l) => [
       { text: about.tagline[l].toUpperCase(), family: SANS, size: 0.06, weight: 500, color: '#6d655b', tracking: 10 },
@@ -636,6 +659,7 @@ export class Gallery {
         sig.material.needsUpdate = true;
         const a = t.image.width / t.image.height;
         sig.scale.set(0.9, 0.9 / a, 1);
+        this.needsRender = true;
       });
       sig.position.set(1.2, 1.15, 0.003);
       foyer.group.add(sig);
@@ -655,12 +679,14 @@ export class Gallery {
       ex.lightPos.y = 3.9;
     }
 
+    // the view takes in the doorway beside the wall: clicking it goes in
     this.anchors.unshift({
-      type: 'intro', wall: foyer, cx: introW / 2, viewW: introW * 0.96, viewH: 2.4, lookY: HANG_Y + 0.05,
-      // on narrow (portrait) screens the entrance is seen in two steps: the name, then the photo
+      type: 'intro', wall: foyer, cx: (0.1 + doorR + 0.7) / 2, viewW: doorR + 0.6, viewH: 2.9, lookY: HANG_Y + 0.15,
+      // on narrow (portrait) screens the entrance is seen in steps along it: the name, the photo, the doorway
       parts: [
         { cx: 1.95, viewW: 3.1, viewH: 2.2, lookY: HANG_Y + 0.2 },
         { cx: 4.05, viewW: 1.3, viewH: 1.8, lookY: HANG_Y + 0.1 },
+        { cx: (doorL + doorR) / 2, viewW: DOOR_W + 0.8, viewH: DOOR_H + 0.6, lookY: 1.5 },
       ],
     });
   }
@@ -782,8 +808,12 @@ export class Gallery {
     const wasNarrow = this.stops.length ? this.narrow : null;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    if (wasNarrow !== this.narrow) this.buildStops();
+    if (wasNarrow !== this.narrow) {
+      this.buildStops();
+      if (!this.narrow) this.facing = this.facing; // wide again: square up to the nearest wall
+    }
     this.applyStop(false);
+    this.needsRender = true;
   }
 
   distanceFor(viewW, viewH) {
@@ -799,25 +829,14 @@ export class Gallery {
   // where the camera stands and looks for a stop, in world space
   viewFor(stop) {
     if (stop.type === 'overview') {
-      // in the room's doorway, looking in
-      const S = this.S;
+      // in the middle of the room, facing the way of `heading`, with a gentle parallax from the mouse
       const px = -this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
-      if (this.turn) {
-        const s = this.turn;
-        // stand across the room and look back about 125°: the side wall's doorway, the works beside the
-        // entrance and the entrance doorway are all in view
-        const x = -s * 0.3 * S, z = -0.1 * S, a = THREE.MathUtils.degToRad(125);
-        const pos = stop.space.toWorld(x, 1.62 + py, z);
-        const look = stop.space.toWorld(x + s * Math.sin(a) * 8, 1.2, z - Math.cos(a) * 8);
-        const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
-        pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
-        return { pos, look, fov: this.overviewFov() };
-      }
-      return {
-        pos: stop.space.toWorld(px, 1.62 + py, S / 2 + 0.25),
-        look: stop.space.toWorld(0, 1.3, -S / 2),
-        fov: this.overviewFov(),
-      };
+      const a = THREE.MathUtils.degToRad(this.heading), r = this.S / 2;
+      const pos = stop.space.toWorld(0, 1.62 + py, 0);
+      const look = stop.space.toWorld(-Math.cos(a) * r, 1.4, -Math.sin(a) * r);
+      const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
+      pos.add(new THREE.Vector3(-side.z, 0, side.x).multiplyScalar(px));
+      return { pos, look, fov: this.overviewFov() };
     }
     const wall = stop.wall;
     let v;
@@ -846,10 +865,6 @@ export class Gallery {
       v = { x: stop.cx, y: 1.5, d, lookY };
     }
     v.d = Math.min(v.d, wall.reach);
-    if (this.turn && !this.focused) {
-      // turned at the wall: look along the room, towards the next (or previous) wall
-      return { pos: wall.toWorld(v.x, v.y, v.d), look: wall.toWorld(v.x + this.turn * 6, 1.45, v.d + 1.2), fov: FOV };
-    }
     return { pos: wall.toWorld(v.x, v.y, v.d), look: wall.toWorld(v.x, v.lookY, 0), fov: FOV };
   }
 
@@ -896,14 +911,15 @@ export class Gallery {
     return d === 1 || d === 3;
   }
 
-  go(index, { jump = false, arrive = false } = {}) {
+  // `facing`: for a room's middle, the wall to face (the far wall unless said otherwise)
+  go(index, { jump = false, arrive = false, facing = MAIN_WALL } = {}) {
     const i = THREE.MathUtils.clamp(index, 0, this.stops.length - 1);
     if (i !== this.index && this.focused) this.setFocus(false, false);
     const to = this.stops[i];
     this.index = i;
     this.path = [];
     this.fadeToken = null;
-    if (this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
+    if (to.type === 'overview') this.facing = facing;
     const from = this.regionOf(this.camPos), toRegion = to.space ? to.space.index : -1;
     if (!jump && Math.abs(toRegion - from) >= 2 && this.cb.onFade) {
       // a long way (through other rooms): fade to dark, move there, fade back in
@@ -976,44 +992,79 @@ export class Gallery {
   }
 
   get stop() { return this.stops[this.index]; }
+  get focused() { return this.zoom > 0; }
   get mode() { const t = this.stop?.type; return t === 'work' || t === 'signoff' ? 'wall' : t === 'overview' ? 'overview' : 'foyer'; }
 
-  // the walk is one line: entrance, room 1, room 2 … the thank-you note
+  // the stops in a line: entrance, room 1, room 2 … the thank-you note (the bottom bar's arrows)
   next() { if (this.index < this.stops.length - 1) this.go(this.index + 1); }
   prev() { if (this.index > 0) this.go(this.index - 1); }
 
-  // the doorway view of the room the visitor is in
-  toOverview() {
-    const s = this.stop?.space;
-    const i = s ? s.stopIndex : this.overviewIndex;
-    if (i !== this.index) this.go(i);
-    else if (this.turn) this.turnBy(-this.turn);
+  // At a wall: on to the next work along the walls of this room (dir 1 right, -1 left), round the corners
+  // and on round the room. At the entrance: along its wall (on phones it is seen in parts).
+  slide(dir) {
+    const st = this.stop;
+    if (!st || this.fadeToken) return;
+    if (st.type === 'intro') {
+      if (this.stops[this.index + dir]?.type === 'intro') this.go(this.index + dir);
+      return;
+    }
+    if (this.mode !== 'wall') return;
+    // clockwise round the room is left to right along each wall, wall after wall (west, north, east, south);
+    // the slide goes on round the corners and round the room, but never across a wall with no works
+    const key = (s) => s.wall.order * this.S + s.cx;
+    const loop = this.stops.map((s, i) => ({ s, i }))
+      .filter(({ s }) => (s.type === 'work' || s.type === 'signoff') && s.space === st.space)
+      .sort((a, b) => key(a.s) - key(b.s));
+    if (loop.length < 2) return;
+    const k = loop.findIndex((e) => e.i === this.index);
+    const to = loop[(k + dir + loop.length) % loop.length];
+    // a wall without works can't be slid along: the slide stops at its corner instead of crossing it
+    const from = st.wall.order, wrapped = to.s.wall.order === from && (key(to.s) - key(st)) * dir < 0;
+    const turns = wrapped ? 4 : (((to.s.wall.order - from) * dir) % 4 + 4) % 4;
+    for (let j = 1; j < turns; j++) {
+      const w = (from + j * dir + 4) % 4;
+      if (!loop.some((e) => e.s.wall.order === w)) return;
+    }
+    this.go(to.i);
+  }
+
+  // back to the middle of the room the visitor is in, facing the wall they were at
+  toMiddle() {
+    const st = this.stop;
+    if (!st?.space || st.type === 'overview') return;
+    if (this.focused) this.setFocus(false, false);
+    this.go(st.space.stopIndex, { facing: st.wall.order });
+  }
+
+  // the entrance: walk in, to the middle of room 1
+  enter() {
+    if (this.mode === 'foyer' && this.spaces[0]) this.go(this.spaces[0].stopIndex);
   }
 
   // ---------- turning ----------
-  // Rest the cursor at a screen edge (or tap an edge arrow on phones) to turn; the other edge turns back.
-  canTurn(dir) {
-    if (this.fadeToken || this.focused || this.path.length) return false;
-    const t = this.stop?.type;
-    if (t !== 'overview' && t !== 'work' && t !== 'signoff') return false;
-    return this.turn === 0 || this.turn === -dir;
+  // Only in the middle of a room: a quarter turn on the spot (dir 1 right, -1 left), by the side arrows,
+  // Q / E, the arrow keys or a sideways swipe.
+  turnAvailable() {
+    return this.stop?.type === 'overview' && !this.focused;
   }
 
+  // …and whether it can happen now (not while walking through a doorway or fading)
+  canTurn() {
+    return !this.fadeToken && !this.path.length && this.turnAvailable();
+  }
+
+  // the wall faced (0 west, 1 north, 2 east, 3 south): the nearest one when turned part way on a phone
+  get facing() { return Math.round(this.heading / 90) % 4; }
+  set facing(wall) { this.heading = wall * 90; }
+
   turnBy(dir) {
-    if (!this.canTurn(dir)) return;
-    this.turn = this.turn ? 0 : dir;
+    if (!this.canTurn()) return;
+    const step = this.narrow ? TURN_STEP_NARROW : TURN_STEP;
+    this.heading = (this.heading + dir * step + 360) % 360;
     this.applyStop(false);
     this.planSteps(this.stop);
     if (this.camPos.distanceTo(this.target.pos) < 0.3) this.stride = Infinity; // turning on the spot: no steps
-    this.cb.onTurn?.(this.turn);
-  }
-
-  // the screen edge under the pointer that would turn, if any: -1 left, 1 right, 0 none
-  turnZone(clientX) {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const f = (clientX - rect.left) / rect.width;
-    const dir = f < 0.125 ? -1 : f > 0.875 ? 1 : 0;
-    return dir && this.canTurn(dir) ? dir : 0;
+    this.cb.onTurn?.(this.heading);
   }
 
   setFocus(on, apply = true) { this.setZoom(on ? 1 : 0, apply); }
@@ -1023,9 +1074,7 @@ export class Gallery {
     const stop = this.stop;
     level = stop.type === 'work' ? THREE.MathUtils.clamp(level, 0, 2) : 0;
     if (level === this.zoom) return;
-    if (level && this.turn) { this.turn = 0; this.cb.onTurn?.(0); }
     this.zoom = level;
-    this.focused = level > 0;
     if (level) this.ensureLoaded(stop.work, 'large');
     if (apply && !this.fadeToken) this.applyStop(false);
     this.cb.onFocus?.(this.focused, stop, level);
@@ -1077,9 +1126,17 @@ export class Gallery {
     return wall && wall.distance < hits[0].distance - 0.01 ? null : hits[0];
   }
 
+  // a floor point, or a doorway, that can be clicked from here (the middle of a room, or the entrance)
   pickMarker(clientX, clientY) {
-    if (this.mode !== 'overview') return null;
-    return this.firstHit(clientX, clientY, this.markers.filter((m) => m.visible), false)?.object ?? null;
+    if (this.mode !== 'overview' && this.mode !== 'foyer') return null;
+    const here = this.stop.space ?? null;
+    const doors = this.doorways.filter((d) => d.userData.spaces.includes(here));
+    return this.firstHit(clientX, clientY, [...this.markers.filter((m) => m.visible), ...doors], false)?.object ?? null;
+  }
+
+  // the floor point standing for a doorway pane (to highlight it while the doorway is under the pointer)
+  markerFor(o) {
+    return o && !this.markers.includes(o) ? this.markers.find((m) => m.userData.door === o.userData.door) : o;
   }
 
   pointerMove(clientX, clientY) {
@@ -1087,11 +1144,13 @@ export class Gallery {
     this.parallax.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.parallax.y = ((clientY - rect.top) / rect.height) * 2 - 1;
     if (this.mode === 'overview' && !this.path.length && !this.fadeToken) this.target = this.viewFor(this.stop);
-    const m = this.pickMarker(clientX, clientY);
+    const hit = this.pickMarker(clientX, clientY);
+    const m = this.markerFor(hit);
+    if (m !== this.hoverMarker) this.needsRender = true;
     this.hoverMarker = m;
     if (this.pickEmail(clientX, clientY)) return 'copy';
-    if (this.mode === 'overview') return (m || this.pick(clientX, clientY)) ? 'pointer' : 'default';
-    if (this.mode === 'foyer') return 'default';
+    if (this.mode === 'overview') return (hit || this.pick(clientX, clientY)) ? 'pointer' : 'default';
+    if (this.mode === 'foyer') return hit ? 'pointer' : 'default';
     if (this.labelHere(clientX, clientY)) return 'pointer';
     const w = this.pick(clientX, clientY);
     if (w) return this.focused && w === this.stop.work ? (this.zoom === 1 ? 'zoom-in' : 'zoom-out') : 'zoom-in';
@@ -1100,9 +1159,10 @@ export class Gallery {
 
   click(clientX, clientY) {
     if (this.pickEmail(clientX, clientY)) { this.cb.onCopyEmail?.(this.data.about.email); return; }
-    if (this.mode === 'overview') {
+    if (this.mode === 'overview' || this.mode === 'foyer') {
       const m = this.pickMarker(clientX, clientY);
-      if (m?.userData.door) { this.go(m.userData.door(this.stop.space)); return; } // through the doorway to the next room's view
+      if (m?.userData.door) { this.go(m.userData.door(this.stop.space ?? null)); return; } // through the doorway, to the middle of the next room
+      if (this.mode === 'foyer') return;
       const work = m ? m.userData.work : this.pick(clientX, clientY);
       if (work) this.go(work.stopIndex);
       return;
@@ -1122,11 +1182,14 @@ export class Gallery {
   }
 
   // ---------- lazy image loading ----------
-  loadInto(mesh, url, onDone, plain = this.baked && mesh.parent?.userData.workIndex !== undefined) {
+  // `current` (optional): checked when the image arrives; if it says no, the image is dropped unused.
+  // plain: hand the texture over without hanging it (baked rooms hang their own pictures)
+  loadInto(mesh, url, onDone, current = () => true, plain = this.baked && mesh.parent?.userData.workIndex !== undefined) {
     this.textureLoader.load(url, (t) => {
+      if (!current()) { t.dispose(); return; }
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = this.maxAniso;
-      if (plain) { onDone?.(t); return; }
+      if (plain) { this.needsRender = true; onDone?.(t); return; }
       const mat = mesh.material;
       const old = mat.map;
       mat.map = t;
@@ -1137,25 +1200,27 @@ export class Gallery {
       mat.emissiveIntensity = 0.3;
       mat.needsUpdate = true;
       if (old) old.dispose();
+      this.needsRender = true;
       onDone?.(t);
     });
   }
 
+  // Show a work at `level` ('preview' or 'large'). Going back down to the preview frees the large
+  // image's memory: phones run out of graphics memory if every large image visited stays loaded.
   ensureLoaded(entry, level) {
-    const rank = { none: 0, preview: 1, large: 2 };
-    if (rank[entry.loaded] >= rank[level] || entry.loading === level) return;
+    const wanted = entry.loading || entry.loaded;
+    if (wanted === level) return;
     entry.loading = level;
     const url = level === 'large' ? entry.data.image.large : entry.data.image.preview;
     this.loadInto(entry.frame.picture, url, (t) => {
       if (this.baked) this.baked.setPicture(entry, t, level);
-      if (rank[level] > rank[entry.loaded]) entry.loaded = level;
+      entry.loaded = level;
       entry.loading = null;
-      this.cb.onProgress?.(this.works.filter((w) => w.loaded !== 'none').length, this.works.length);
-    });
+    }, () => entry.loading === level); // a later request (e.g. walked on) wins
   }
 
   updateLoading() {
-    // every work gets its preview; the ones either side of where the visitor stands, the large image
+    // every work has its preview; the one where the visitor stands and its neighbours, the large image
     const s = this.stop;
     for (const w of this.works) {
       const near = s?.type === 'work' && Math.abs(w.order - s.work.order) <= 1;
@@ -1168,6 +1233,7 @@ export class Gallery {
     for (const t of this.texts) t.redraw(lang);
     this.baked?.refit();
     this.renderer.shadowMap.needsUpdate = true;
+    this.needsRender = true;
     this.applyStop(false);
   }
 
@@ -1223,21 +1289,37 @@ export class Gallery {
     const reach = t.pos.distanceTo(t.look);
     this.camera.getWorldDirection(this.camLook).multiplyScalar(reach).add(this.camPos);
 
-    this.updateMarkers(dt);
+    const pulsing = this.updateMarkers(dt);
     const moving = speed > 0.01 || this.camPos.distanceTo(t.pos) > 0.002;
-    if (this.frameCount++ % 10 === 0 || moving || this.spots.some((s) => s.userData.level < 1)) {
+    const fading = this.spots.some((s) => s.userData.level < 1);
+    if (this.frameCount++ % 10 === 0 || moving || fading) {
       this.updateSpots(dt);
       this.updateLoading();
     }
-    this.baked?.update(this.scene, this.regionOf(this.camPos), !moving, this.stop?.work);
-    this.renderer.render(this.scene, this.camera);
+    if (this.baked?.update(this.scene, this.regionOf(this.camPos), !moving, this.stop?.work)) this.needsRender = true;
+    // Draw only when the picture changes: the camera moved or turned, a light is fading, an image or
+    // text arrived. Standing still, nothing is drawn, which spares phone batteries. The floor points'
+    // slow pulse is drawn at a third of the frame rate.
+    const v = this.lastView;
+    const viewChanged = v.pos.distanceToSquared(this.camera.position) > 1e-10
+      || 1 - Math.abs(v.quat.dot(this.camera.quaternion)) > 1e-10 || v.fov !== this.camera.fov;
+    if (viewChanged || fading || this.needsRender || this.renderer.shadowMap.needsUpdate || (pulsing && this.frameCount % 3 === 0)) {
+      this.renderer.render(this.scene, this.camera);
+      v.pos.copy(this.camera.position);
+      v.quat.copy(this.camera.quaternion);
+      v.fov = this.camera.fov;
+      this.needsRender = false;
+    }
   }
 
+  // fades the floor points in and out and gives them a slow pulse; true while any is on screen
   updateMarkers(dt) {
-    const want = this.mode === 'overview' ? 1 : 0;
+    const want = this.mode === 'overview' || this.mode === 'foyer' ? 1 : 0;
+    const before = this.markerFade;
     this.markerFade += Math.sign(want - this.markerFade) * Math.min(Math.abs(want - this.markerFade), dt / 0.6);
+    if (this.markerFade !== before) this.needsRender = true;
     const time = performance.now() / 1000;
-    const here = this.stop?.space;
+    const here = this.stop?.space ?? null;
     for (const m of this.markers) {
       m.visible = this.markerFade > 0.001 && m.userData.spaces.includes(here);
       const hover = m === this.hoverMarker;
@@ -1245,7 +1327,7 @@ export class Gallery {
       m.scale.setScalar(s);
       m.material.opacity = this.markerFade * (hover ? 0.9 : 0.65);
     }
+    return this.markerFade > 0.001;
   }
 }
-Gallery.prototype.frameCount = 0;
 Gallery.bakedOptions = { roomH: ROOM_H, trackOff: TRACK_OFF, wallColour: ROOM_WALL };
