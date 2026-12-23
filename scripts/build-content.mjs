@@ -1,6 +1,7 @@
 // Reads the works (from Google Drive when it is set up, see sync-drive.mjs; otherwise content/, a
 // mirror of the Drive "Portfolio" folder kept in the repository) and produces
 //   public/media/…            web-sized images (small preview + large)
+//   public/baked/…            the rooms baked in Blender (listed in src/generated/baked.json)
 //   src/generated/gallery.json  everything the site needs to lay out the gallery
 //
 // Folder rules (same as in Drive):
@@ -20,6 +21,7 @@ import { syncDrive } from './sync-drive.mjs';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 let CONTENT = path.join(ROOT, 'content'); // or .drive-content/, see main()
 const OUT_MEDIA = path.join(ROOT, 'public', 'media');
+const OUT_BAKED = path.join(ROOT, 'public', 'baked');
 const OUT_JSON = path.join(ROOT, 'src', 'generated', 'gallery.json');
 // encoded images, kept between builds by their source's content hash (Vercel keeps node_modules
 // between builds), so a build only encodes new or changed images
@@ -160,6 +162,35 @@ async function buildAbout() {
   return out;
 }
 
+// The rooms baked in Blender and their scanned surfaces, copied to public/baked with a fingerprint in each name:
+// browsers may keep them for a year, and a new bake still reaches everyone at once.
+async function buildBaked() {
+  await fs.rm(OUT_BAKED, { recursive: true, force: true });
+  await fs.mkdir(OUT_BAKED, { recursive: true });
+  const publish = async (file, name) => {
+    const data = await fs.readFile(file);
+    const out = `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}${path.extname(file)}`;
+    await fs.writeFile(path.join(OUT_BAKED, out), data);
+    return `/baked/${out}`;
+  };
+  const list = { S: 0, floorHalf: 0, surfaces: {}, shells: [] };
+  for (const f of await listDir(path.join(ROOT, 'assets', 'surfaces'))) {
+    const name = path.parse(f.name).name;
+    list.surfaces[name] = await publish(path.join(ROOT, 'assets', 'surfaces', f.name), name);
+  }
+  for (const d of await listDir(path.join(ROOT, 'assets', 'baked'))) {
+    const dir = path.join(ROOT, 'assets', 'baked', d.name);
+    const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+    if (list.S && Math.abs(list.S - meta.S) > 1e-3) { warn(`baked room ${d.name} is a different size from the others, skipped.`); continue; }
+    list.S = meta.S;
+    const files = { shell: await publish(path.join(dir, 'shell.glb'), `${d.name}-shell`), lightmap: await publish(path.join(dir, 'lightmap.exr'), `${d.name}-lightmap`) };
+    if (meta.hall) { list.hall = { ...meta.hall, ...files }; continue; } // the entrance hall
+    list.floorHalf = meta.floorHalf;
+    list.shells.push({ doors: meta.doors, ...files });
+  }
+  await fs.writeFile(path.join(path.dirname(OUT_JSON), 'baked.json'), JSON.stringify(list, null, 2));
+}
+
 async function main() {
   CONTENT = await syncDrive();
   await fs.rm(OUT_MEDIA, { recursive: true, force: true });
@@ -195,6 +226,7 @@ async function main() {
   const data = { about: await buildAbout(), rooms };
   await fs.mkdir(path.dirname(OUT_JSON), { recursive: true });
   await fs.writeFile(OUT_JSON, JSON.stringify(data, null, 2));
+  await buildBaked();
 
   const count = rooms.reduce((n, r) => n + r.works.length, 0);
   console.log(`Gallery built: ${rooms.length} room(s), ${count} work(s).`);

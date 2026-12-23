@@ -136,3 +136,39 @@ export function createWallText(lines, { width = 3, align = 'left', pxPerM = 900 
   api.set(lines);
   return api;
 }
+
+/**
+ * Turns wall lettering into raised metal letters standing `lift` off the wall (whose face is at `wall`): a few copies one behind the other
+ * give them thickness, and a blurred one on the wall is their shadow, falling downwards from lamps above.
+ * Returns the meshes that need the wall's light (the shadow takes none).
+ */
+export function raiseLetters({ mesh }, { wall = 0, lift = 0.012, depth = 0.018, drop = 0.03 } = {}) {
+  const map = mesh.material.map;
+  const shadow = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ map, color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false }));
+  shadow.material.onBeforeCompile = (sh) => {
+    // the smaller copies of the image are blurred ones: read the letters' shape from those
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= ( texture2D( map, vMapUv, 1.5 ).a + texture2D( map, vMapUv, 3.0 ).a ) * 0.5;');
+  };
+  shadow.raycast = () => {};
+  mesh.add(shadow);
+  const N = 4, sides = [];
+  for (let k = 0; k < N; k++) {
+    const m = mesh.material.clone();
+    m.map = map;
+    m.color.setScalar(0.45); // the letters' edges, in their own shade
+    const s = new THREE.Mesh(mesh.geometry, m);
+    s.position.z = -depth * (1 - k / N);
+    s.renderOrder = 4 + k;
+    s.raycast = () => {};
+    mesh.add(s);
+    sides.push(s);
+  }
+  shadow.renderOrder = 3;
+  mesh.renderOrder = 4 + N;
+  const place = () => {
+    mesh.position.z = wall + lift + depth;
+    shadow.position.set(0, -drop / mesh.scale.y, -(lift + depth) + 0.001);
+  };
+  place();
+  return { meshes: [mesh, ...sides], place };
+}

@@ -1,11 +1,11 @@
 # Placeholder until the artist sends her photo, signature and text.
 # Put photo.jpg and signature.png next to this file.
-name_en: Artist Name
-name_uk: Ім'я Художниці
-tagline_en: Paintings and drawings
+name_en: Alisa Kosenko  
+name_uk: Аліса Косенко
+tagline_en: Paintings and graphics
 tagline_uk: Живопис і графіка
-bio_en: This is placeholder text for the "About me" section. Here the artist will tell visitors about her training, her approach to academic painting, and what she is working on now.
-bio_uk: Це тимчасовий текст для розділу «Про мене». Тут художниця розповість про своє навчання, підхід до академічного живопису та над чим працює зараз.
+bio_en: This is placeholder text for the "About me" section. Here the best artist will tell visitors about her training, her approach to academic painting, and what she is working on now.
+bio_uk: Це тимчасовий текст для розділу «Про мене». Тут найкраща художниця розповість про своє навчання, підхід до академічного живопису та над чим працює зараз.
 email: hello@example.com
-link: Instagram | https://instagram.com/
+link: Instagram | https://www.instagram.com/kosyaart?bqrl=cWppYzE1dGduYnhz
 link: Telegram | https://t.me/

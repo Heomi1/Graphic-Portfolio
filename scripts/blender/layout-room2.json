@@ -1,0 +1,264 @@
+{
+ "room": 2,
+ "S": 11.368,
+ "doors": [
+  0,
+  3
+ ],
+ "exitWall": 0,
+ "last": false,
+ "doorW": {
+  "0": 1.9,
+  "3": 1.9
+ },
+ "works": [
+  {
+   "id": "frame-samples-demo/oak-thin-portrait",
+   "frame": "oak-thin",
+   "sizeCm": {
+    "w": 80,
+    "h": 120
+   },
+   "matCm": null,
+   "image": "/media/frame-samples-demo/oak-thin-portrait-large.webp",
+   "center": [
+    3.366999999999999,
+    1.52,
+    5.684
+   ],
+   "normal": [
+    1.2246467991473535e-16,
+    0,
+    -1
+   ],
+   "outerW": 0.8440000000000001,
+   "outerH": 1.244,
+   "wallColor": null,
+   "label": [
+    2.6649999999999987,
+    1.011153846153846,
+    5.682
+   ],
+   "labelW": 0.24,
+   "labelH": 0.12230769230769231
+  },
+  {
+   "id": "frame-samples-demo/gilded-ornate-square",
+   "frame": "gilded-ornate",
+   "sizeCm": {
+    "w": 90,
+    "h": 90
+   },
+   "matCm": null,
+   "image": "/media/frame-samples-demo/gilded-ornate-square-large.webp",
+   "center": [
+    3.0399999999999983,
+    1.52,
+    -5.684000000000001
+   ],
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "outerW": 1.116,
+   "outerH": 1.116,
+   "wallColor": "#2f4a42",
+   "label": [
+    3.8779999999999974,
+    1.0293076923076923,
+    -5.681999999999999
+   ],
+   "labelW": 0.24,
+   "labelH": 0.1346153846153846
+  },
+  {
+   "id": "frame-samples-demo/black-thin-wide",
+   "frame": "black-thin",
+   "sizeCm": {
+    "w": 140,
+    "h": 48
+   },
+   "matCm": null,
+   "image": "/media/frame-samples-demo/black-thin-wide-large.webp",
+   "center": [
+    -0.20800000000000088,
+    1.52,
+    -5.684000000000001
+   ],
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "outerW": 1.436,
+   "outerH": 0.516,
+   "wallColor": null,
+   "label": [
+    0.7899999999999994,
+    1.3231538461538461,
+    -5.681999999999999
+   ],
+   "labelW": 0.24,
+   "labelH": 0.12230769230769231
+  },
+  {
+   "id": "frame-samples-demo/white-gallery-with-mat",
+   "frame": "white-gallery",
+   "sizeCm": {
+    "w": 70,
+    "h": 90
+   },
+   "matCm": null,
+   "image": "/media/frame-samples-demo/white-gallery-with-mat-large.webp",
+   "center": [
+    -3.4480000000000004,
+    1.52,
+    -5.684000000000001
+   ],
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "outerW": 0.888,
+   "outerH": 1.088,
+   "wallColor": null,
+   "label": [
+    -2.724,
+    1.037153846153846,
+    -5.682000000000002
+   ],
+   "labelW": 0.24,
+   "labelH": 0.12230769230769231
+  },
+  {
+   "id": "frame-samples-demo/oak-wide-landscape",
+   "frame": "oak-wide",
+   "sizeCm": {
+    "w": 120,
+    "h": 84
+   },
+   "matCm": null,
+   "image": "/media/frame-samples-demo/oak-wide-landscape-large.webp",
+   "center": [
+    -5.683999999999999,
+    1.52,
+    3.366999999999999
+   ],
+   "normal": [
+    1,
+    0,
+    6.123233995736767e-17
+   ],
+   "outerW": 1.334,
+   "outerH": 0.974,
+   "wallColor": "#7a2e2a",
+   "label": [
+    -5.681999999999999,
+    1.094153846153846,
+    2.419999999999998
+   ],
+   "labelW": 0.24,
+   "labelH": 0.12230769230769231
+  },
+  {
+   "id": "frame-samples-demo/no-frame",
+   "frame": "none",
+   "sizeCm": {
+    "w": 100,
+    "h": 74
+   },
+   "matCm": null,
+   "image": "/media/frame-samples-demo/no-frame-large.webp",
+   "center": [
+    -2.967,
+    1.52,
+    5.683999999999999
+   ],
+   "normal": [
+    1.2246467991473535e-16,
+    0,
+    -1
+   ],
+   "outerW": 1,
+   "outerH": 0.74,
+   "wallColor": null,
+   "label": [
+    -3.7469999999999994,
+    1.211153846153846,
+    5.6819999999999995
+   ],
+   "labelW": 0.24,
+   "labelH": 0.12230769230769231
+  }
+ ],
+ "cams": {
+  "overview": {
+   "pos": [
+    0,
+    1.62,
+    0
+   ],
+   "look": [
+    -3.480446203176778e-16,
+    1.4,
+    -5.684000000000001
+   ],
+   "vfov": 58.73748694076
+  },
+  "overview-turned": {
+   "pos": [
+    0,
+    1.62,
+    0
+   ],
+   "look": [
+    5.684,
+    1.4,
+    0
+   ],
+   "vfov": 58.73748694076
+  },
+  "wall": {
+   "pos": [
+    3.167,
+    1.5,
+    2.0368753094286784
+   ],
+   "look": [
+    3.1669999999999994,
+    1.1,
+    5.684
+   ],
+   "vfov": 42
+  },
+  "close": {
+   "pos": [
+    3.167,
+    1.53,
+    3.777074804644137
+   ],
+   "look": [
+    3.1669999999999994,
+    1.52,
+    5.684
+   ],
+   "vfov": 42
+  },
+  "wall-middle": {
+   "pos": [
+    3.2399999999999998,
+    1.5,
+    -2.0368753094286767
+   ],
+   "look": [
+    3.2399999999999993,
+    1.1,
+    -5.684000000000001
+   ],
+   "vfov": 42
+  }
+ },
+ "aspect": 1.6
+}

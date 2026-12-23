@@ -1,7 +1,10 @@
 node_modules/
 dist/
 public/media/
+public/baked/
 src/generated/
 .vercel
 .drive-content/
 .env*
+assets-src/
+__pycache__/

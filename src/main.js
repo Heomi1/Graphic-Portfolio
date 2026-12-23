@@ -239,7 +239,7 @@ $('#btn-room').addEventListener('click', () => { hideHintSoon(); gallery?.toMidd
 // ---------- opening scene ----------
 function introText(key) {
   if (key === 'name') return data.about.name[lang];
-  if (key === 'cue') return t(touchFirst ? 'cueTouch' : 'cue');
+  if (key === 'cue') return document.body.classList.contains('loading-rooms') ? t('loading') : t(touchFirst ? 'cueTouch' : 'cue');
   return t(key);
 }
 
@@ -264,6 +264,30 @@ function webglAvailable() {
     const c = document.createElement('canvas');
     return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
   } catch { return false; }
+}
+
+// ?baked=1: the rooms baked in Blender. If they cannot be shown (files missing, or the works have outgrown
+// the baked size), the visitor gets the rooms built in code instead.
+const BAKED = new URLSearchParams(location.search).get('baked') === '1';
+// how much has loaded (0 to 1), shown on the glass card and the plain loader; null when done
+function setLoading(share) {
+  const was = document.body.classList.contains('loading-rooms');
+  document.body.classList.toggle('loading-rooms', share !== null);
+  document.documentElement.style.setProperty('--load', String(share ?? 1));
+  if (was !== (share !== null)) intro?.render();
+}
+async function bakedGallery(Gallery, options) {
+  setLoading(0);
+  try {
+    const [{ loadBaked, BakedRooms }, { default: list }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json')]);
+    return new Gallery($('#stage'), data, { ...options, baked: new BakedRooms(await loadBaked(list, { onProgress: (n, of) => setLoading(n / of) }), Gallery.bakedOptions) });
+  } catch (e) {
+    console.warn('Baked rooms not shown:', e);
+    $('#stage').querySelectorAll('canvas').forEach((c) => c.remove());
+    return null;
+  } finally {
+    setLoading(null);
+  }
 }
 
 async function boot() {
@@ -301,7 +325,7 @@ async function boot() {
   await fontsReady;
 
   const { Gallery } = await import('./gallery/scene.js');
-  gallery = new Gallery($('#stage'), data, {
+  const options = {
     lang,
     lowPower,
     onStop: (stop, i) => {
@@ -314,7 +338,7 @@ async function boot() {
       if (captionWork && stop.work?.data !== captionWork) renderCaption(null);
       if (intro?.active) return; // keep the address clean while the opening card is up
       const id = stopId(stop);
-      history.replaceState(null, '', id ? `#/${id}` : location.pathname);
+      history.replaceState(null, '', id ? `#/${id}` : location.pathname + location.search);
     },
     onFade: fadeThrough,
     onTurn: () => {
@@ -331,7 +355,8 @@ async function boot() {
     onCopyEmail: copyEmail,
     onFootstep: (s) => sound.footstep(s),
     onStopsChanged: () => { if (gallery) { renderDots(); renderProgress(gallery.stops[gallery.index], gallery.index); } },
-  });
+  };
+  gallery = (BAKED && await bakedGallery(Gallery, options)) || new Gallery($('#stage'), data, options);
   window.__gallery = gallery; // handy for debugging in the console
   window.__intro = intro;
   renderDots();

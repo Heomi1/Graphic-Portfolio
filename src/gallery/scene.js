@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlaster, makeHerringbone, makeSoftShadow, makeLightPool, makeMarker } from './textures.js';
 import { buildFrame } from './frames.js';
-import { createLabel, createWallText, SERIF, SANS } from './text.js';
+import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
 // A row of rooms (see layout), entered from a foyer outside room 1. Each room is built in its own frame:
@@ -80,7 +80,8 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn, baked = null }) {
+    this.baked = baked; // BakedRooms, or null for the rooms built in code
     this.container = container;
     this.data = data;
     this.lang = lang;
@@ -141,6 +142,12 @@ export class Gallery {
     const pmrem = new THREE.PMREMGenerator(r);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.24;
+
+    if (this.baked) {
+      this.baked.prepareRenderer(r);
+      this.scene.environment.dispose();
+      this.scene.environment = null; // each baked room reflects itself
+    }
 
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
     this.camPos = new THREE.Vector3(0, 1.6, 4);
@@ -207,11 +214,11 @@ export class Gallery {
     };
   }
 
-  // a run of wall from x0 to x1 (local), y0 to y1
-  wallBox(wall, x0, x1, y0, y1, color) {
+  // a run of wall from x0 to x1 (local), y0 to y1; back: how far its face stands back from the room
+  wallBox(wall, x0, x1, y0, y1, color, back = 0) {
     const w = x1 - x0, h = y1 - y0;
-    const geo = new THREE.BoxGeometry(w, h, WALL_T);
-    geo.translate(x0 + w / 2, y0 + h / 2, -WALL_T / 2);
+    const geo = new THREE.BoxGeometry(w, h, WALL_T - back);
+    geo.translate(x0 + w / 2, y0 + h / 2, -(WALL_T + back) / 2);
     wallUV(geo, 1.6);
     const m = new THREE.Mesh(geo, this.wallMaterial(color));
     m.receiveShadow = true;
@@ -295,7 +302,8 @@ export class Gallery {
       const items = room.works.map((w) => this.measureWork(w, room));
       return { room, k, c, yaw, exitWall, last: k === n - 1, ...this.planRoom(items, exitWall, k === n - 1) };
     });
-    const S = Math.max(9, ...plans.map((p) => p.need));
+    let S = Math.max(9, ...plans.map((p) => p.need));
+    if (this.baked) S = this.baked.size(S, plans.map((p) => this.doorsOf(p)));
     this.S = S;
     const P = S + 2 * WALL_T; // rooms stand back to back, their walls touching
     this.gridCols = plans.length ? plans.at(-1).c.col + 1 : 1;
@@ -339,9 +347,13 @@ export class Gallery {
     this.buildFoyer();
   }
 
+  // the walls of a room that have a doorway (the last room's far wall holds the thank-you note)
+  doorsOf({ exitWall, last }) { return last ? [3] : [exitWall, 3]; }
+
   measureWork(work, room) {
     const wM = work.sizeCm.w / 100, hM = work.sizeCm.h / 100;
-    const frame = buildFrame(work.frame, wM, hM, work.matCm != null ? work.matCm / 100 : null);
+    const mat = work.matCm != null ? work.matCm / 100 : null;
+    const frame = this.baked ? this.baked.frames.build(work.frame, wM, hM, { mat }) : buildFrame(work.frame, wM, hM, mat);
     const label = createLabel(work, this.lang);
     const contentW = frame.outerW + LABEL_GAP + label.widthM;
     const bayW = Math.max(contentW + 1.5, 3.0);
@@ -397,9 +409,9 @@ export class Gallery {
     frame.group.position.set(px, cy, 0);
     frame.group.userData.workIndex = this.works.length;
     wall.group.add(frame.group);
-    this.addContactShadow(wall, px, cy, frame.outerW, frame.outerH);
+    if (!this.baked) this.addContactShadow(wall, px, cy, frame.outerW, frame.outerH);
 
-    if (work.wall) {
+    if (work.wall && !this.baked) {
       // a work can ask for its own wall colour: a painted panel the width of its bay
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(bayW, ROOM_H), this.wallMaterial(work.wall));
       panel.position.set(x + bayW / 2, ROOM_H / 2, 0.0005);
@@ -421,6 +433,7 @@ export class Gallery {
       data: work, room, frame, label, px, cy, wall, space: wall.space,
       cx: x0 + contentW / 2, contentW,
       loaded: 'none',
+      panel: work.wall ? { x: x + bayW / 2, width: bayW, colour: work.wall } : null,
     };
     entry.order = this.works.length;
     this.works.push(entry);
@@ -428,7 +441,7 @@ export class Gallery {
     this.anchors.push({ type: 'work', work: entry, wall, space: wall.space, cx: entry.cx, viewW: bayW * 0.98, viewH: frame.outerH + 1.25, lookY: cy - 0.06 });
     const size = Math.max(frame.outerW, frame.outerH);
     entry.exhibit = this.addExhibit(wall, px, cy, size, { work: entry, track: true });
-    this.addPool(wall, px, cy, size, false, ROOM_H);
+    if (!this.baked) this.addPool(wall, px, cy, size, false, ROOM_H);
   }
 
   // The thank-you note on the last room's far wall, where a door to the next room would be.
@@ -439,7 +452,7 @@ export class Gallery {
     const wall = space.walls[space.exitWall];
     const cx = wall.length / 2;
     const { about } = this.data;
-    this.addText(wall, (l) => [
+    const note = this.addText(wall, (l) => [
       { text: l === 'uk' ? 'Дякую, що завітали' : 'Thank you for visiting', family: SERIF, size: 0.27, weight: 500, color: '#24201c' },
       { text: l === 'uk' ? 'Буду рада вашому листу' : 'I would love to hear from you', family: SERIF, size: 0.105, style: 'italic', color: '#5c544b', gap: 0.07 },
     ], cx, 2.5, { width: SIGN_W, align: 'center' });
@@ -451,7 +464,8 @@ export class Gallery {
       this.emailMesh = email.mesh;
     }
     this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
-    this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
+    if (!this.baked) this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
+    this.sign = { wall, x: cx, y: 2.0, size: SIGN_W - 0.6, meshes: [note.mesh, this.emailMesh].filter(Boolean) };
     this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0 });
   }
 
@@ -481,7 +495,13 @@ export class Gallery {
   // walls, doorways, floor, ceilings, tracks and floor points
   buildShell() {
     const S = this.S;
-    for (const space of this.spaces) {
+    if (this.baked) {
+      const worksIn = (space) => this.works.filter((w) => w.space === space);
+      const lamps = Math.max(0, ...this.spaces.map((s) => worksIn(s).length + (s.last ? 1 : 0)));
+      for (const space of this.spaces) {
+        this.occluders.push(this.baked.build(space, this.doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps));
+      }
+    } else for (const space of this.spaces) {
       const first = space.index === 0;
       for (const wall of space.walls) {
         const L = wall.length;
@@ -512,7 +532,7 @@ export class Gallery {
     // the entrance hall outside room 1's door: a ceiling and three plain walls. It reaches from the
     // facade's far (left) end to room 1's corner, so the next room along stays out of it.
     const first = this.spaces[0];
-    if (first) {
+    if (first && !this.baked) {
       const hallD = 12, xl = -(S / 2 + WALL_T + FACADE_EXT), xr = S / 2 + WALL_T;
       const hallW = xr - xl, hx = (xl + xr) / 2;
       const z0 = S / 2 + WALL_T;
@@ -531,7 +551,7 @@ export class Gallery {
       hall(0.3, FOYER_H, hallD, xr + 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
     }
 
-    // floor: one big sheet under every room and the hall
+    // floor: one big sheet under every room and the hall (the baked ones bring their own)
     const P = S + 2 * WALL_T;
     const fx0 = -P / 2 - 16, fx1 = (this.gridCols - 1) * P + P / 2 + 2;
     const fz0 = -P / 2 - FACADE_EXT - 3, fz1 = P * 1.5 + 2;
@@ -541,14 +561,14 @@ export class Gallery {
     floorUV(floorGeo, this.floorSpan);
     const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    if (!this.baked) this.scene.add(floor);
 
     // track spotlights: one can per work, aimed at it
     const canGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.2, 20);
     canGeo.rotateX(Math.PI / 2);
     const lensGeo = new THREE.CircleGeometry(0.043, 20);
     const stemGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.14, 8);
-    for (const ex of this.exhibits.filter((e) => e.track)) {
+    for (const ex of this.baked ? [] : this.exhibits.filter((e) => e.track)) {
       const p = ex.pos.clone().addScaledVector(ex.normal, TRACK_OFF);
       p.y = ROOM_H - 0.03;
       const stem = new THREE.Mesh(stemGeo, this.trackMat);
@@ -614,41 +634,55 @@ export class Gallery {
     foyer.space = null; // outside every room
     this.foyer = foyer;
     const doorL = -DOOR_W / 2 - ox, doorR = DOOR_W / 2 - ox; // the doorway, in this wall's coordinates
-    this.skirting(foyer, -(S / 2 + WALL_T + FACADE_EXT) - ox, doorL);
-    this.skirting(foyer, doorR, S / 2 + WALL_T - ox);
-    this.doorCasing(foyer, doorL, doorR);
+    if (!this.baked) {
+      this.skirting(foyer, -(S / 2 + WALL_T + FACADE_EXT) - ox, doorL);
+      this.skirting(foyer, doorR, S / 2 + WALL_T - ox);
+      this.doorCasing(foyer, doorL, doorR);
+    }
 
-    this.addText(foyer, (l) => [
-      { text: about.tagline[l].toUpperCase(), family: SANS, size: 0.06, weight: 500, color: '#6d655b', tracking: 10 },
-      { text: about.name[l], family: SERIF, size: 0.34, weight: 500, color: '#24201c', gap: 0.05 },
-      { text: l === 'uk' ? 'Портфоліо' : 'Portfolio', family: SERIF, size: 0.12, style: 'italic', color: '#5c544b', gap: 0.02 },
-    ], 0.55, 2.2, { width: 2.8 });
+    const k = this.baked ? 1.25 : 1; // letters: raised bronze ones on the limestone, or lettering on plaster
+    const ink = this.baked ? ['#3a2a1d', '#3a2a1d', '#3a2a1d'] : ['#6d655b', '#24201c', '#5c544b'];
+    const name = this.addText(foyer, (l) => [
+      { text: about.tagline[l].toUpperCase(), family: SANS, size: 0.06 * k, weight: 500, color: ink[0], tracking: 10 },
+      { text: about.name[l], family: SERIF, size: 0.34 * k, weight: 500, color: ink[1], gap: 0.05 },
+      { text: l === 'uk' ? 'Портфоліо' : 'Portfolio', family: SERIF, size: 0.12 * k, style: 'italic', color: ink[2], gap: 0.02 },
+    ], 0.55, 2.2, { width: this.baked ? 3.1 : 2.8 });
+    let sig = null;
     if (about.signature) {
-      const sig = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.8, depthWrite: false }));
+      sig = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.8, depthWrite: false }));
       this.textureLoader.load(about.signature, (t) => {
         t.colorSpace = THREE.SRGBColorSpace;
         sig.material.map = t;
         sig.material.needsUpdate = true;
         const a = t.image.width / t.image.height;
         sig.scale.set(0.9, 0.9 / a, 1);
+        this.baked?.refit();
         this.needsRender = true;
       });
       sig.position.set(1.2, 1.15, 0.003);
       foyer.group.add(sig);
     }
     // portrait of the artist (placeholder until a photo is supplied)
-    const portrait = buildFrame('oak-thin', 0.46, 0.6, 0.05);
-    portrait.group.position.set(4.05, HANG_Y + 0.1, 0);
+    const face = { wall: foyer, x: 4.05, y: HANG_Y + 0.1, w: 0.46, h: 0.6 };
+    const portrait = this.baked ? this.baked.frames.build('oak-thin', face.w, face.h, { mat: 0.05 }) : buildFrame('oak-thin', face.w, face.h, 0.05);
+    portrait.group.position.set(face.x, face.y, 0);
     foyer.group.add(portrait.group);
-    this.addContactShadow(foyer, 4.05, HANG_Y + 0.1, portrait.outerW, portrait.outerH);
-    if (about.photo) this.loadInto(portrait.picture, about.photo.large);
-    else portrait.picture.material.map = this.placeholderPortrait(about.name.en);
-    portrait.picture.material.needsUpdate = true;
-    this.addExhibit(foyer, 4.05, HANG_Y + 0.1, 0.8);
-    this.addExhibit(foyer, 1.9, 1.75, 2.4, { soft: true });
-    for (const ex of this.exhibits.filter((e) => e.wall === foyer)) {
-      ex.lightPos = ex.pos.clone().addScaledVector(ex.normal, 1.75);
-      ex.lightPos.y = 3.9;
+    if (this.baked) {
+      const out = this.baked.hall.stoneOut, raised = raiseLetters(name, { wall: out });
+      if (sig) sig.position.z += out;
+      this.occluders.push(...this.baked.buildHall(first, { face: { ...face, frame: portrait, map: this.placeholderPortrait(about.name.en) }, name: { wall: foyer, x: 1.8, meshes: raised.meshes, raised }, signature: sig }));
+      if (about.photo) this.loadInto(portrait.picture, about.photo.large, (t) => this.baked.setPortrait(t), undefined, true);
+    } else {
+      this.addContactShadow(foyer, face.x, face.y, portrait.outerW, portrait.outerH);
+      if (about.photo) this.loadInto(portrait.picture, about.photo.large);
+      else portrait.picture.material.map = this.placeholderPortrait(about.name.en);
+      portrait.picture.material.needsUpdate = true;
+      this.addExhibit(foyer, face.x, face.y, 0.8);
+      this.addExhibit(foyer, 1.9, 1.75, 2.4, { soft: true });
+      for (const ex of this.exhibits.filter((e) => e.wall === foyer)) {
+        ex.lightPos = ex.pos.clone().addScaledVector(ex.normal, 1.75);
+        ex.lightPos.y = 3.9;
+      }
     }
 
     // the view takes in the doorway beside the wall: clicking it goes in
@@ -689,11 +723,11 @@ export class Gallery {
   // Every work has a painted-on pool of light (cheap, always on). A small set of real
   // shadow-casting spotlights follows the visitor, giving nearby frames their highlights and shadows.
   initLights() {
+    this.spots = [];
+    if (this.baked) return; // the baked rooms carry their own light
     this.scene.add(new THREE.HemisphereLight(0xfff1e0, 0x6a4c34, 0.75));
     this.scene.add(new THREE.AmbientLight(0xfff0e0, 0.12));
-
     const n = this.lowPower ? 3 : 5;
-    this.spots = [];
     for (let i = 0; i < n; i++) {
       const s = new THREE.SpotLight(0xffeedd, 0, 0, 0.4, 0.55, 2);
       s.castShadow = true;
@@ -722,6 +756,7 @@ export class Gallery {
   }
 
   updateSpots(dt) {
+    if (this.baked) return;
     const focus = this.camLook;
     // only light what is in the room the visitor stands in: light doesn't pass through walls
     const here = this.regionOf(this.camPos);
@@ -1152,12 +1187,14 @@ export class Gallery {
   }
 
   // ---------- lazy image loading ----------
-  // `current` (optional): checked when the image arrives; if it says no, the image is dropped unused
-  loadInto(mesh, url, onDone, current = () => true) {
+  // `current` (optional): checked when the image arrives; if it says no, the image is dropped unused.
+  // plain: hand the texture over without hanging it (baked rooms hang their own pictures)
+  loadInto(mesh, url, onDone, current = () => true, plain = this.baked && mesh.parent?.userData.workIndex !== undefined) {
     this.textureLoader.load(url, (t) => {
       if (!current()) { t.dispose(); return; }
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = this.maxAniso;
+      if (plain) { this.needsRender = true; onDone?.(t); return; }
       const mat = mesh.material;
       const old = mat.map;
       mat.map = t;
@@ -1169,7 +1206,7 @@ export class Gallery {
       mat.needsUpdate = true;
       if (old) old.dispose();
       this.needsRender = true;
-      onDone?.();
+      onDone?.(t);
     });
   }
 
@@ -1180,7 +1217,8 @@ export class Gallery {
     if (wanted === level) return;
     entry.loading = level;
     const url = level === 'large' ? entry.data.image.large : entry.data.image.preview;
-    this.loadInto(entry.frame.picture, url, () => {
+    this.loadInto(entry.frame.picture, url, (t) => {
+      if (this.baked) this.baked.setPicture(entry, t, level);
       entry.loaded = level;
       entry.loading = null;
     }, () => entry.loading === level); // a later request (e.g. walked on) wins
@@ -1198,6 +1236,7 @@ export class Gallery {
   setLanguage(lang) {
     this.lang = lang;
     for (const t of this.texts) t.redraw(lang);
+    this.baked?.refit();
     this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
     this.applyStop(false);
@@ -1262,13 +1301,14 @@ export class Gallery {
       this.updateSpots(dt);
       this.updateLoading();
     }
+    if (this.baked?.update(this.scene, this.regionOf(this.camPos), !moving, this.stop?.work)) this.needsRender = true;
     // Draw only when the picture changes: the camera moved or turned, a light is fading, an image or
     // text arrived. Standing still, nothing is drawn, which spares phone batteries. The floor points'
     // slow pulse is drawn at a third of the frame rate.
     const v = this.lastView;
     const viewChanged = v.pos.distanceToSquared(this.camera.position) > 1e-10
       || 1 - Math.abs(v.quat.dot(this.camera.quaternion)) > 1e-10 || v.fov !== this.camera.fov;
-    if (viewChanged || fading || this.needsRender || this.renderer.shadowMap.needsUpdate || (pulsing && this.frameCount % 3 === 0)) {
+    if (viewChanged || fading || this.needsRender || (!this.baked && this.renderer.shadowMap.needsUpdate) || (pulsing && this.frameCount % 3 === 0)) {
       this.renderer.render(this.scene, this.camera);
       v.pos.copy(this.camera.position);
       v.quat.copy(this.camera.quaternion);
@@ -1295,3 +1335,4 @@ export class Gallery {
     return this.markerFade > 0.001;
   }
 }
+Gallery.bakedOptions = { roomH: ROOM_H, trackOff: TRACK_OFF, wallColour: ROOM_WALL };

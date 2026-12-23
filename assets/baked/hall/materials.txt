@@ -1,0 +1,9 @@
+gl_Lime0
+gl_Lime1
+gl_Lime2
+gl_Joint
+gl_Floor
+gl_HallWall
+gl_Ceiling
+gl_Bronze
+gl_White
