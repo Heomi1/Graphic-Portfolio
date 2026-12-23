@@ -255,7 +255,7 @@ void main() {
   }
   vec3 s = spot - vP, sl = normalize( s );
   float a = acos( clamp( dot( sl, normalize( spot - target ) ), -1.0, 1.0 ) );
-  float lit = ${SPOT_CD.toFixed(1)} * exp( -pow( a / core, 6.0 ) ) * max( dot( sl, wall ), 0.0 ) / dot( s, s );
+  float lit = ${spot.cd.toFixed(1)} * exp( -pow( a / core, 6.0 ) ) * max( dot( sl, wall ), 0.0 ) / dot( s, s );
   lost += lit * blocked( sl );
   // bounced light is blocked close to the frame too
   vec2 q = max( abs( vXY ) - half2, 0.0 );

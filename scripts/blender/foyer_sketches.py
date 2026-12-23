@@ -37,6 +37,9 @@ ap.add_argument('--out', required=True)
 ap.add_argument('--samples', type=int, default=128)
 ap.add_argument('--width', type=int, default=1280)
 ap.add_argument('--views', default='front,angle')
+ap.add_argument('--bake', default='', help='design C only: bake the hall into this folder (bake_hall.py)')
+ap.add_argument('--bake-size', type=int, default=2048)
+ap.add_argument('--bake-samples', type=int, default=256)
 a = ap.parse_args()
 
 lay = json.load(open(a.layout))
@@ -274,10 +277,9 @@ def design_b():
 
 def design_c():
     slabs = [stone(f'Lime{k}', t, 0.75, 0.06) for k, t in enumerate(('#cdb994', '#c6b08a', '#d3c09d'))]
-    floor = [stone(f'Floor{k}', t, 0.3, 0.1) for k, t in enumerate(('#b5a384', '#ae9b7b'))]
     facade(simple('Joint', hx('#5d5549'), 0.9))
     shell(plaster('HallPlaster', '#d3c8b4'), mats['ceiling'])
-    tiles('tile', 1.2, lambda i, j: floor[(i * 7 + j * 3) % 5 % 2], 0.001)
+    parquet()
     # large limestone slabs with fine open joints, set round the doorway
     sw, sh, g, t = 1.9, 1.0, 0.003, 0.03
     top = br.DOOR_H + 0.1
@@ -306,14 +308,10 @@ def design_c():
             ob.location.y -= t
     box('slot', XL + 0.3, XR - 0.3, F - 0.42, F - 0.36, H - 0.16, H, mats['white'])
     ld = bpy.data.lights.new('graze', 'AREA')
-    ld.shape, ld.size, ld.size_y, ld.energy, ld.spread = 'RECTANGLE', XR - XL - 0.6, 0.12, 330, math.radians(75)
+    ld.shape, ld.size, ld.size_y, ld.energy, ld.spread = 'RECTANGLE', XR - XL - 0.6, 0.12, 430, math.radians(75)
     ld.use_temperature, ld.temperature = True, br.LIGHT_K
     br.add_light(ld, Vector(((XL + XR) / 2, F - 0.24, H - 0.03)), Vector((0, 0.05, -1)).normalized())
-    # a long oak bench under the name
-    box('bench', NAME_X, NAME_X + 2.4, F - 0.62, F - 0.2, 0.38, 0.45, mats['oak'], 0.004)
-    for u in (NAME_X + 0.3, NAME_X + 2.05):
-        box('bench_leg', u, u + 0.05, F - 0.58, F - 0.24, 0, 0.38, mats['bronze'], 0.002)
-    hall_light(1500, 3500, 13000, 190)
+    hall_light(2000, 3500, 13000, 240)
 
 
 {'A': design_a, 'B': design_b, 'C': design_c}[a.design]()
@@ -331,6 +329,10 @@ sc.render.resolution_x, sc.render.resolution_y = a.width, round(a.width / 1.6)
 vs = sc.view_settings
 vs.view_transform, vs.look, vs.exposure = 'Khronos PBR Neutral', 'None', 0.2
 vs.use_white_balance, vs.white_balance_temperature, vs.white_balance_tint = True, 2800, -10
+if a.bake:
+    from bake_hall import bake_hall
+    bake_hall(a.bake, F=F, XL=XL, XR=XR, H=H, depth=DEPTH, S=S, size=a.bake_size, samples=a.bake_samples)
+    sys.exit()
 views = {
     'front': {'pos': (-2.65, 1.5, -F + 7.0), 'look': (-2.65, 1.31, -F), 'vfov': 42},
     'angle': {'pos': (-9.0, 1.62, -F + 8.4), 'look': (-1.9, 2.35, -F), 'vfov': 56},

@@ -360,7 +360,7 @@ What the site has today, which the plan has to fit:
 | B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
 | B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
 
-### Progress: B1, B2, B3 and most of B4 are in place behind `?baked=1`
+### Progress: B1 to B5 (most of B4) are in place behind `?baked=1`
 
 - **Two bakes instead of five.** Works and their spotlights are not in the bakes, so a room's bake
   depends only on its size and its doors. Rooms 1 and 4 share `assets/baked/doors-2-3`; rooms 2 and 3
@@ -383,7 +383,8 @@ What the site has today, which the plan has to fit:
 - Pictures of the site: `docs/renders/b3-site/`.
 - **Navigation** is version 3 from `main`: the middle of each room, 90° turns (30° on phones), Q / E.
   Like the rest of the site, baked rooms are drawn only when something changes.
-- **Still to do:** the entrance hall keeps its old look, only brightened to match (B5); tests on real
+- **The entrance hall** is baked too (B5 below).
+- **Still to do:** tests on real
   phones and computers (B7); decoding the lightmaps off the main thread if B7 shows a stutter.
 
 ### B1: foundation
@@ -430,6 +431,11 @@ What the site has today, which the plan has to fit:
   its stone and mouldings, the intro text wall, the portrait and signature wall, and its own
   lighting design (a higher space, likely a softer wash and a feature light on the portrait).
 - Bake it, bring it into the site the same way, and compare with renders.
+- **Done.** The owner chose C, without its bench and with the rooms' parquet. `foyer_sketches.py --design C
+  --bake assets/baked/hall` bakes it (`bake_hall.py`); `BakedRooms.buildHall` puts it in the site. The name
+  (raised letters, redrawn with the language), the portrait and their two spotlights are drawn live, so
+  changing them needs no new bake. The limestone's pattern is made by `make_stone.py`. A little brighter
+  than the sketch on purpose. Pictures: `docs/renders/b5-hall/`.
 
 ### B6: details
 - Frames: profiles and gilding closer to Blender's, glass with a faint reflection on the works
@@ -448,4 +454,3 @@ What the site has today, which the plan has to fit:
 ### Open points, to settle as they come up
 - Room sizes set by the author (decided earlier: later, not in Stage B). Every size and door
   layout is its own bake.
-- What the foyer looks like: B5 starts with a few Blender sketches for the owner to choose from.

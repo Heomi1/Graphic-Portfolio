@@ -136,11 +136,14 @@ def _trim_hidden(shell, S, door_w=1.9, room_h=4.6):
     print('trimmed', len(drop), 'hidden faces; cut', len(mitres), 'mitre edges', flush=True)
 
 
-def _lightmap_uv(shell, margin):
+def _lightmap_uv(shell, margin, keep=False, small=None):
+    """UV1 for the lightmap. keep: the mesh already has its surface UVs. small: { material name: scale } for
+    surfaces a visitor barely sees, which can do with fewer texels"""
     me = shell.data
-    for layer in list(me.uv_layers):
-        me.uv_layers.remove(layer)
-    _box_uv(me, 'UVMap')
+    if not keep:
+        for layer in list(me.uv_layers):
+            me.uv_layers.remove(layer)
+        _box_uv(me, 'UVMap')
     lm = me.uv_layers.new(name='lightmap')
     me.uv_layers.active = lm
     _select_only([shell], shell)
@@ -148,6 +151,14 @@ def _lightmap_uv(shell, margin):
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=margin, area_weight=0.0,
                              correct_aspect=True, scale_to_bounds=False)
+    if small:
+        bpy.ops.object.mode_set(mode='OBJECT')
+        for poly in me.polygons:
+            k = small.get(shell.material_slots[poly.material_index].material.name, 1)
+            for li in poly.loop_indices:
+                me.uv_layers['lightmap'].data[li].uv *= k
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
     # repack tightly: the default packing leaves large holes
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.pack_islands(udim_source='CLOSEST_UDIM', rotate=True, margin_method='FRACTION', margin=margin, shape_method='AABB')
@@ -383,7 +394,12 @@ def bake_shell(out_dir, S, doors, mats, size=2048, samples=64, margin=0.002, par
     shell, _ = _shell_copy(S, floor_mat)
     _trim_hidden(shell, S)
     _lightmap_uv(shell, margin)
+    bake_light(shell, out_dir, size, samples, denoise)
 
+
+def bake_light(shell, out_dir, size, samples, denoise='oidn'):
+    """bakes the light on `shell` (its lightmap UVs ready) and writes lightmap.exr, shell.glb and materials.txt"""
+    sc = bpy.context.scene
     img = bpy.data.images.new('lightmap', size, size, alpha=True, float_buffer=True)
     for slot in shell.material_slots:
         nt = slot.material.node_tree

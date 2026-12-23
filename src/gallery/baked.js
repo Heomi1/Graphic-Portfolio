@@ -12,6 +12,9 @@ const PLASTER_MEAN = 0.5;      // average of the plaster scan's light and dark
 const CAPTURE_H = 1.4;         // reflections are taken from the middle of the room, at this height
 const ENV_SIZE = 256;
 const SAME = 1e-3;
+const LIMESTONE = [0xcdbb9e, 0xc6b294, 0xd3c2a7]; // the slabs' three shades (foyer_sketches.py), a touch less yellow to match its renders
+const HALL_WALL = 0xd3c8b4;
+const HALL_LAMPS = { out: 2.6, y: 5.75, face: { cd: 73, core: 7.5 }, name: { cd: 19.7, core: 15 } };
 
 /** thrown when the works no longer fit the baked rooms: the site then shows the old rooms until a new bake */
 export class BakeMismatch extends Error {}
@@ -27,6 +30,7 @@ export async function loadBaked(list, { anisotropy = 8, onProgress } = {}) {
     if (metres) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / metres, 1 / metres); }
     return t;
   };
+  if (!list.hall) throw new BakeMismatch('no bake for the entrance hall');
   const shell = async (s) => {
     const [gltf, lightMap] = await Promise.all([step(new GLTFLoader().loadAsync(s.shell)), step(new EXRLoader().loadAsync(s.lightmap))]);
     lightMap.channel = 1;
@@ -36,15 +40,16 @@ export async function loadBaked(list, { anisotropy = 8, onProgress } = {}) {
     return { doors: s.doors, scene: gltf.scene, lightMap };
   };
   const f = list.surfaces;
-  const [plaster, plasterNormal, oakColour, oakNormal, floor, ...shells] = await Promise.all([
-    image(f.plaster_tone, true, 3), image(f.plaster_normal, false, 3), image(f.oak_colour, true), image(f.oak_normal, false),
+  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, floor, ...shells] = await Promise.all([
+    shell(list.hall), image(f.stone_tone, true, 2.4), image(f.plaster_tone, true, 3), image(f.plaster_normal, false, 3), image(f.oak_colour, true), image(f.oak_normal, false),
     image(f.floor_colour, true), ...list.shells.map(shell),
   ]);
   // the parquet: one image over the whole floor, whose UV0 is (x, -z) in metres
   const h = list.floorHalf;
   floor.repeat.set(1 / (2 * h), -1 / (2 * h));
   floor.offset.set(0.5, (1 + h) / (2 * h));
-  return { S: list.S, shells, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal }) };
+  Object.assign(hall, { min: list.hall.min, max: list.hall.max, stoneOut: list.hall.stone });
+  return { S: list.S, shells, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal }) };
 }
 
 export class BakedRooms {
@@ -95,6 +100,17 @@ export class BakedRooms {
         room.mirrors.push(m);
         return lightRoom(m, { ...room.light, reflect: true });
       }
+      // the entrance hall
+      case 'gl_Lime0': case 'gl_Lime1': case 'gl_Lime2':
+        return lightRoom(std({ color: new THREE.Color(LIMESTONE[name.at(-1)]).multiplyScalar(1 / PLASTER_MEAN), roughness: 0.8, map: this.stone }), room.light);
+      case 'gl_Joint': return lightRoom(std({ color: 0x5d5549, roughness: 0.9 }), room.light);
+      case 'gl_HallWall': return lightRoom(this.plasterMaterial(room, HALL_WALL), room.light);
+      case 'gl_White': return lightRoom(std({ color: 0xf2f0eb, roughness: 0.55 }), { spots: [], room: room.light.room });
+      case 'gl_Bronze': {
+        const m = std({ color: 0x4a3524, roughness: 0.38, metalness: 0.6 });
+        room.mirrors.push(m);
+        return lightRoom(m, { ...room.light, reflect: true });
+      }
       default: throw new Error(`unknown baked material ${name}`);
     }
   }
@@ -141,17 +157,8 @@ export class BakedRooms {
     while (room.light.spots.length < lampCount) room.light.spots.push(framingSpot(box.capture, centre, 1, 0));
     this.rooms.push(room);
 
-    const model = shell.scene.clone(true);
+    const model = this.dress(shell, room);
     if (mirror) model.scale.x = -1;
-    const byName = new Map();
-    model.traverse((o) => {
-      if (!o.isMesh) return;
-      const name = o.material.name;
-      if (!byName.has(name)) byName.set(name, this.look(name, room));
-      o.material = byName.get(name);
-      if (name === 'gl_PlasterScan') room.walls = o;
-      if (name === 'gl_Floor') room.floorMesh = o;
-    });
     room.group.add(model);
     space.group.add(room.group);
     room.group.updateWorldMatrix(true, true);
@@ -190,6 +197,92 @@ export class BakedRooms {
     room.track = track.group;
     for (const m of room.mirrors) m.envMap = this.blank;
     return room.walls;
+  }
+
+  // a baked shell with the site's own surfaces on it
+  dress(shell, room) {
+    const model = shell.scene.clone(true), byName = new Map();
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      const name = o.material.name;
+      if (!byName.has(name)) byName.set(name, this.look(name, room));
+      o.material = byName.get(name);
+      if (name === 'gl_PlasterScan') room.walls = o;
+      if (name === 'gl_Floor') room.floorMesh = o;
+    });
+    return model;
+  }
+
+  /**
+   * The entrance hall, outside `first` (room 1) in whose frame it was baked. face: { wall, x, y, frame }, the
+   * portrait; name: { wall, x, y, meshes, raised }, the lettering. Returns the meshes for clicks to stop at.
+   */
+  buildHall(first, { face, name, signature }) {
+    const { hall } = this, at = (v) => first.toWorld(...v), n = name.wall.normal.clone().round();
+    const a = at(hall.min), b = at(hall.max);
+    const box = { min: a.clone().min(b), max: a.clone().max(b), capture: at([-2.65, CAPTURE_H, hall.min[2] + 5]) };
+    const spot = (x, y, { cd, core }) => {
+      const target = name.wall.toWorld(x, y, hall.stoneOut), pos = target.clone().addScaledVector(n, HALL_LAMPS.out).setY(HALL_LAMPS.y);
+      return { ...framingSpot(pos, target, 1, cd), core: THREE.MathUtils.degToRad(core) };
+    };
+    const onFace = spot(face.x, face.y - 0.18, HALL_LAMPS.face), onName = spot(name.x, 1.35, HALL_LAMPS.name);
+    const room = {
+      space: { index: -1, group: new THREE.Group() }, lightMap: hall.lightMap, mirrors: [], pending: 1, group: new THREE.Group(), onWall: [],
+      light: { spots: [onFace, onName], room: box },
+    };
+    room.space.group.add(room.group);
+    first.group.parent.add(room.space.group);
+    first.group.updateWorldMatrix(true, false);
+    first.group.matrixWorld.decompose(room.space.group.position, room.space.group.quaternion, room.space.group.scale);
+    this.rooms.push(room);
+    const model = this.dress(hall, room);
+    room.group.add(model);
+    room.space.group.updateWorldMatrix(true, true);
+    room.walls = model;
+
+    // the portrait, hung as the works are; the lamps that wash this wall are in the bake alone
+    const c = face.wall.toWorld(face.x, face.y, hall.stoneOut), g = face.frame.group, light = { normal: n, washers: [], spots: [onFace], room: box };
+    g.position.z += hall.stoneOut;
+    g.updateMatrixWorld(true);
+    const inverse = g.matrixWorld.clone().invert(), toUV = wallUV(model, c, n);
+    const shade = wallShadow({ lightMap: hall.lightMap, outerW: face.frame.outerW, outerH: face.frame.outerH, depth: face.frame.depth, standoff: STANDOFF, washers: [], normal: n, spot: onFace, inverse });
+    onTop(shade.material, 2);
+    g.add(shade);
+    const picture = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.9, map: face.map });
+    face.frame.picture.material = picture;
+    for (const m of [...face.frame.materials, picture]) {
+      const inside = m === picture ? { open: new THREE.Vector2(face.w / 2, face.h / 2), lip: face.frame.lip } : m.userData.shade;
+      this.hang(room, m, { ...light, ...(inside ? { ...inside, inverse } : {}) });
+    }
+    setWallUV(g, toUV, inverse);
+
+    // the lettering, and the signature if there is one
+    room.lettering = { ...name, toUV: wallUV(model, name.wall.toWorld(name.x, 1.6, hall.stoneOut), n), origin: name.wall.toWorld(name.x, 1.6, hall.stoneOut), n };
+    for (const mesh of [...name.meshes, ...(signature ? [signature] : [])]) this.hang(room, mesh.material, { ...light, spots: [onName] });
+    room.lettering.meshes = [...name.meshes, ...(signature ? [signature] : [])];
+    this.fitLettering(room.lettering);
+    for (const m of room.mirrors) m.envMap = this.blank;
+    this.setPortrait = (t) => { picture.map = t; picture.needsUpdate = true; room.stale = true; };
+    const stops = [];
+    model.traverse((o) => { if (o.isMesh) stops.push(o); });
+    return stops;
+  }
+
+  // the lettering's planes are stretched to fit their text, so their place on the lightmap follows the language
+  fitLettering({ meshes, raised, toUV, origin, n }) {
+    raised?.place();
+    const frame = new THREE.Object3D();
+    frame.position.copy(origin); frame.lookAt(origin.clone().add(n)); frame.updateMatrixWorld(true);
+    const inverse = frame.matrixWorld.clone().invert(), v = new THREE.Vector3();
+    for (const mesh of meshes) {
+      mesh.updateWorldMatrix(true, false);
+      const p = mesh.geometry.attributes.position, uv = new Float32Array(p.count * 2);
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+        uv.set(toUV(v.x, v.y), i * 2);
+      }
+      mesh.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+    }
   }
 
   hang(room, m, light) {
@@ -232,7 +325,12 @@ export class BakedRooms {
     entry.shade = shade;
   }
 
-  refit() { for (const r of this.rooms) r.onWall.forEach((e) => this.fit(e)); }
+  refit() {
+    for (const r of this.rooms) {
+      r.onWall.forEach((e) => this.fit(e));
+      if (r.lettering) this.fitLettering(r.lettering);
+    }
+  }
 
   // a work can ask for its own wall colour: a painted panel the width of its bay
   addPanel(room, w, toUV) {

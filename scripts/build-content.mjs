@@ -180,8 +180,11 @@ async function buildBaked() {
     const dir = path.join(ROOT, 'assets', 'baked', d.name);
     const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
     if (list.S && Math.abs(list.S - meta.S) > 1e-3) { warn(`baked room ${d.name} is a different size from the others, skipped.`); continue; }
-    list.S = meta.S; list.floorHalf = meta.floorHalf;
-    list.shells.push({ doors: meta.doors, shell: await publish(path.join(dir, 'shell.glb'), `${d.name}-shell`), lightmap: await publish(path.join(dir, 'lightmap.exr'), `${d.name}-lightmap`) });
+    list.S = meta.S;
+    const files = { shell: await publish(path.join(dir, 'shell.glb'), `${d.name}-shell`), lightmap: await publish(path.join(dir, 'lightmap.exr'), `${d.name}-lightmap`) };
+    if (meta.hall) { list.hall = { ...meta.hall, ...files }; continue; } // the entrance hall
+    list.floorHalf = meta.floorHalf;
+    list.shells.push({ doors: meta.doors, ...files });
   }
   await fs.writeFile(path.join(path.dirname(OUT_JSON), 'baked.json'), JSON.stringify(list, null, 2));
 }
