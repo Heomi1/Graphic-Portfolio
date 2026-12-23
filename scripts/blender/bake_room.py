@@ -342,6 +342,31 @@ def bake_floor_colour(out_dir, S, size=4096, samples=4):
     print('baked floor colour', flush=True)
 
 
+def _bake_in_passes(img, out_dir, size, samples, per_pass=32):
+    """the light in passes of 32 samples, each with its own random seed, averaged. The sum so far is kept in
+    `_progress.npz`, so a bake that is interrupted carries on from its last finished pass when run again"""
+    sc = bpy.context.scene
+    passes = max(1, round(samples / per_pass))
+    sc.cycles.samples = min(samples, per_pass)
+    path = os.path.join(out_dir, '_progress.npz')
+    total, done = np.zeros(size * size * 4, dtype=np.float64), 0
+    if os.path.exists(path):
+        kept = np.load(path)
+        if kept['total'].size == total.size and int(kept['passes']) == passes:
+            total, done = kept['total'], int(kept['done'])
+            print('carrying on after pass', done, flush=True)
+    px = np.empty(size * size * 4, dtype=np.float32)
+    for k in range(done, passes):
+        sc.cycles.seed = k
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, use_clear=True, target='IMAGE_TEXTURES')
+        img.pixels.foreach_get(px)
+        total += px
+        np.savez(path + '.tmp.npz', total=total, done=k + 1, passes=passes)
+        os.replace(path + '.tmp.npz', path)
+        print('pass', k + 1, 'of', passes, flush=True)
+    img.pixels.foreach_set((total / passes).astype(np.float32))
+
+
 def bake_shell(out_dir, S, doors, mats, size=2048, samples=64, margin=0.002, parts=('lightmap', 'floor'), denoise='oidn'):
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
@@ -375,7 +400,7 @@ def bake_shell(out_dir, S, doors, mats, size=2048, samples=64, margin=0.002, par
     sc.render.bake.margin_type = 'EXTEND'
     _select_only([shell], shell)
     print('baking', size, 'x', size, 'at', samples, 'samples', flush=True)
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, use_clear=True, target='IMAGE_TEXTURES')
+    _bake_in_passes(img, out_dir, size, samples)
     if denoise == 'blur':
         _denoise(img)
 
@@ -406,6 +431,8 @@ def bake_shell(out_dir, S, doors, mats, size=2048, samples=64, margin=0.002, par
     bpy.ops.export_scene.gltf(filepath=os.path.join(os.path.abspath(out_dir), 'shell.glb'), export_format='GLB',
                               use_selection=True, export_texcoords=True, export_normals=True,
                               export_materials='EXPORT', export_yup=True, export_apply=True)
+    if os.path.exists(os.path.join(out_dir, '_progress.npz')):
+        os.remove(os.path.join(out_dir, '_progress.npz'))
     names = [s.material.name for s in shell.material_slots]
     with open(os.path.join(out_dir, 'materials.txt'), 'w') as f:
         f.write('\n'.join(names) + '\n')

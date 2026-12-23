@@ -244,6 +244,8 @@ float blocked( vec3 l ) { // how much of the ray towards the light runs through 
   return smoothstep( 0.0, 0.004, run );
 }
 void main() {
+  // nothing behind the work itself: from far off or from the side it could show through a thin label
+  if ( all( lessThan( abs( vXY ), half2 - z.x ) ) ) discard;
   vec3 E = texture2D( lm, vUv1 ).rgb * ${Math.PI.toFixed(5)}; // the bounced light left in the shade is warmer
   float lost = 0.0, washed = 0.0;
   for ( int i = 0; i < ${WASHERS}; i ++ ) {
