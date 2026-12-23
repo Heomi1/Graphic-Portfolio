@@ -4,6 +4,7 @@
   "description": "An art-gallery styled portfolio",
   "scripts": {
     "content": "node scripts/build-content.mjs",
+    "sync": "node scripts/sync-drive.mjs",
     "dev": "npm run content && vite",
     "build": "npm run content && vite build",
     "preview": "vite preview"

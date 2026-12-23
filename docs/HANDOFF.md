@@ -157,6 +157,18 @@ Decisions made with the owner at the start of v3:
 - The opening scene's grid of works is removed (owner's choice): just the glass card on a dark
   background with a faint warm glow, and the first scroll / swipe / click / Enter opens the gallery
   at the entrance. Scrolling back does nothing. `intro.js` is now only the card.
+- Drive sync (`scripts/sync-drive.mjs`, called by `build-content.mjs`): a service account reads the
+  Portfolio folder on every Production build; the rebuild is started by a Vercel deploy-hook link (no
+  schedule yet). Service-account keys are blocked by the owner's org policy, so sign-in is Workload
+  Identity Federation: `VERCEL_OIDC_TOKEN` (Team issuer `https://oidc.vercel.com/jorhos`, audience
+  `https://vercel.com/jorhos`, Production subject only) → Google STS (pool `vercel`, provider
+  `vercel-oidc`) → `generateAccessToken` for the service account, Drive read-only. The GCP_* and
+  DRIVE_FOLDER_ID variables are set for Production only, so Preview builds use `content/`. Setup steps
+  are in the README. The owner has done the setup; the first real Production build is the test.
+  `content/` stays in the repository as the fallback and for the demo rooms (shown while Drive has
+  fewer than 4 works). Tested against a stand-in Drive and a stand-in token service only.
+  Drive's "01 - The First Picture" folder currently holds the Sheep and Red Flower photos and no info
+  doc; the photo of "The First Picture" itself is not in Drive, so it drops out once sync is on.
 - The bottom bar's ‹ › still step through all stops in a line (entrance, room middle, works, next room…).
 - `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
   `turnZone` are gone.

@@ -1,4 +1,5 @@
-// Reads content/ (a mirror of the Google Drive "Portfolio" folder) and produces
+// Reads the works (from Google Drive when it is set up, see sync-drive.mjs; otherwise content/, a
+// mirror of the Drive "Portfolio" folder kept in the repository) and produces
 //   public/media/…            web-sized images (small preview + large)
 //   public/baked/…            the rooms baked in Blender (listed in src/generated/baked.json)
 //   src/generated/gallery.json  everything the site needs to lay out the gallery
@@ -15,9 +16,10 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import sharp from 'sharp';
 import { parseInfo, parseSize, slugify, splitOrderName } from './parse-info.mjs';
+import { syncDrive } from './sync-drive.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const CONTENT = path.join(ROOT, 'content');
+let CONTENT = path.join(ROOT, 'content'); // or .drive-content/, see main()
 const OUT_MEDIA = path.join(ROOT, 'public', 'media');
 const OUT_BAKED = path.join(ROOT, 'public', 'baked');
 const OUT_JSON = path.join(ROOT, 'src', 'generated', 'gallery.json');
@@ -190,6 +192,7 @@ async function buildBaked() {
 }
 
 async function main() {
+  CONTENT = await syncDrive();
   await fs.rm(OUT_MEDIA, { recursive: true, force: true });
   await fs.mkdir(OUT_MEDIA, { recursive: true });
 
