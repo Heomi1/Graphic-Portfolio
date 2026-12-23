@@ -36,30 +36,36 @@ Deploy on Vercel by importing the repository: it detects Vite and runs `npm run 
 
 ## Google Drive sync
 
-When the two settings below are present, every build fetches the Drive **Portfolio** folder
-(`scripts/sync-drive.mjs`, into `.drive-content/`) and builds the gallery from it; without them it
-builds from `content/` in the repository. A failed fetch stops the build, so the site already online
-stays as it was. After adding works in Drive, open the rebuild link (a Vercel deploy hook).
+When the settings below are present (Production only), every build fetches the Drive **Portfolio**
+folder (`scripts/sync-drive.mjs`, into `.drive-content/`) and builds the gallery from it; without them
+(Preview builds, local builds) it builds from `content/` in the repository. A failed fetch stops the
+build, so the site already online stays as it was. After adding works in Drive, open the rebuild link
+(a Vercel deploy hook).
 
+Sign-in uses Workload Identity Federation, with no stored key: the build's Vercel OIDC token is traded
+with Google's Security Token Service, which then acts as a service account with read-only Drive access.
 One-time setup:
 
-1. **Google Cloud** ([console.cloud.google.com](https://console.cloud.google.com)), in the project of
-   the service account (an existing one is fine): *APIs & Services → Library → Google Drive API →
-   Enable*. The Drive API is free and needs no billing account.
-2. *IAM & Admin → Service Accounts →* the account *→ Keys → Add key → Create new key → JSON*. A
-   `.json` file downloads; keep it private.
-3. In Drive, share the **Portfolio** folder with the service account's email
-   (`…@….iam.gserviceaccount.com`, also in the JSON as `client_email`) as **Viewer**.
-4. **Vercel →** the project **→ Settings → Environment Variables**, for Production (and Preview if
-   wanted):
-   - `GOOGLE_SERVICE_ACCOUNT_KEY`: the whole text of the JSON file (or the same in base64), marked
-     Sensitive;
-   - `DRIVE_FOLDER_ID`: the id at the end of the Portfolio folder's address in Drive
-     (`drive.google.com/drive/folders/<id>`).
+1. **Vercel → Settings → Security → OIDC Federation**: on, Team issuer
+   (`https://oidc.vercel.com/<team>`, audience `https://vercel.com/<team>`). Builds then get
+   `VERCEL_OIDC_TOKEN`; Production's subject is
+   `owner:<team>:project:<project>:environment:production`.
+2. **Google Cloud**: enable the Drive, IAM Service Account Credentials and Security Token Service
+   APIs. Create a Workload Identity pool with an OIDC provider: issuer as above, **allowed audience**
+   `https://vercel.com/<team>`, attribute mapping `google.subject = assertion.sub`. Give the pool's
+   principal for the Production subject
+   (`principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/subject/owner:<team>:project:<project>:environment:production`)
+   the **Workload Identity User** role on a service account.
+3. In Drive, share the **Portfolio** folder with the service account's email as **Viewer**.
+4. **Vercel → Settings → Environment Variables** (Production): `GCP_PROJECT_NUMBER`,
+   `GCP_WORKLOAD_IDENTITY_POOL_ID`, `GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID`,
+   `GCP_SERVICE_ACCOUNT_EMAIL`, and `DRIVE_FOLDER_ID` (the id at the end of the folder's address,
+   `drive.google.com/drive/folders/<id>`).
 5. **Vercel → Settings → Git → Deploy Hooks**: create one for the `main` branch. Its URL is the
    rebuild link; opening it starts a new build from Drive.
 
-Run `npm run sync` (with the two variables set in your shell) to fetch Drive locally.
+`npm run sync` fetches Drive outside Vercel only with a `VERCEL_OIDC_TOKEN` whose subject the service
+account trusts, so in practice Drive is read by Production builds.
 
 In Drive, the Portfolio folder holds what `content/` does, without the `gallery` level: work
 folders and room folders at the top, `info` / `room` Google Docs instead of `.txt` files, and an
@@ -122,7 +128,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 
 | Path | What it does |
 |---|---|
-| `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (service account), when set up |
+| `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (Vercel OIDC → Google Workload Identity Federation → service account), when set up |
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
 | `src/gallery/scene.js` | Rooms (snake layout) and entrance, walls, ceiling and track lights, floor points, routed camera walk through doorways, thank-you wall, lazy image loading |
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |

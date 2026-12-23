@@ -8,11 +8,16 @@
 //   Portfolio/NN - Room/NN - Title/      →   gallery/NN - Room/NN - Title/
 //   Folders starting with "_" (other than _about) are skipped, e.g. "_TEMPLATE - copy me".
 //
+// Sign-in: Workload Identity Federation, no stored key. The build's Vercel OIDC token (VERCEL_OIDC_TOKEN,
+// given to builds when the project's OIDC Federation is on) is traded with Google's Security Token
+// Service for a federated token, which then borrows the service account's access (read-only Drive).
 // It runs only when these are set (on Vercel: Settings → Environment Variables):
-//   GOOGLE_SERVICE_ACCOUNT_KEY  the service account's JSON key: the file's text, or the same in base64
-//   DRIVE_FOLDER_ID             the id of the Portfolio folder (from its address in Drive)
-// The Portfolio folder is shared with the service account's email, as a viewer. Without these, the build
-// uses content/ from the repository instead.
+//   GCP_PROJECT_NUMBER                       the Google Cloud project's number (not its id)
+//   GCP_WORKLOAD_IDENTITY_POOL_ID            the pool, e.g. vercel
+//   GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID   the pool's OIDC provider, e.g. vercel-oidc
+//   GCP_SERVICE_ACCOUNT_EMAIL                the service account; the Portfolio folder is shared with it
+//   DRIVE_FOLDER_ID                          the id of the Portfolio folder (from its address in Drive)
+// Without them (as in Preview builds, where they aren't set) the build uses content/ from the repository.
 //
 // Common slips are mended rather than failing the build (each is reported in the build log):
 //   - a work folder with several pictures and no info doc: each picture becomes its own work,
@@ -22,10 +27,10 @@
 // While Drive holds fewer than DEMO_BELOW works, the demo rooms in content/gallery (folders whose name
 // says "demo") are added, so the building doesn't look empty.
 //
-// Run on its own with `npm run sync` (with the two variables set) to fetch Drive for a local preview.
+// Run on its own with `npm run sync` (with the variables above and a VERCEL_OIDC_TOKEN whose subject the
+// service account trusts) to fetch Drive outside a Vercel build.
 
 import fs from 'node:fs/promises';
-import { createSign } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -42,33 +47,51 @@ const DOC = 'application/vnd.google-apps.document';
 const IMAGE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/tiff': '.tif' };
 const INFO_RE = /^(info|description)(\.(txt|md))?$/i;
 
-// ---------- Google sign-in for a service account (a signed JWT exchanged for an access token) ----------
+// ---------- Google sign-in: Vercel OIDC token → federated token → the service account's token ----------
 
-function readKey(raw) {
-  const text = raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
-  const key = JSON.parse(text);
-  if (!key.client_email || !key.private_key) throw new Error('GOOGLE_SERVICE_ACCOUNT_KEY is not a service account JSON key.');
-  return key;
+const STS = 'https://sts.googleapis.com/v1/token';
+const IAM_CREDENTIALS = 'https://iamcredentials.googleapis.com/v1';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+
+const GCP_VARS = ['GCP_PROJECT_NUMBER', 'GCP_WORKLOAD_IDENTITY_POOL_ID', 'GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID', 'GCP_SERVICE_ACCOUNT_EMAIL'];
+
+async function failure(step, res) {
+  let detail = await res.text();
+  try { const j = JSON.parse(detail); detail = j.error_description || j.error?.message || j.error || detail; } catch { /* plain text */ }
+  return new Error(`${step} failed (${res.status}): ${detail}`);
 }
 
-async function accessToken(key) {
-  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-    iss: key.client_email,
-    scope: 'https://www.googleapis.com/auth/drive.readonly',
-    aud: key.token_uri || 'https://oauth2.googleapis.com/token',
-    iat: now,
-    exp: now + 3600,
-  })}`;
-  const signature = createSign('RSA-SHA256').update(unsigned).sign(key.private_key, 'base64url');
-  const res = await fetch(key.token_uri || 'https://oauth2.googleapis.com/token', {
+export async function accessToken(env = process.env) {
+  const oidc = env.VERCEL_OIDC_TOKEN;
+  if (!oidc) throw new Error('VERCEL_OIDC_TOKEN is missing: turn on OIDC Federation in the Vercel project (Settings → Security), then redeploy.');
+  const provider = `//iam.googleapis.com/projects/${env.GCP_PROJECT_NUMBER.trim()}/locations/global/workloadIdentityPools/`
+    + `${env.GCP_WORKLOAD_IDENTITY_POOL_ID.trim()}/providers/${env.GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID.trim()}`;
+
+  // 1. Security Token Service: the Vercel token for a federated Google token
+  const sts = await fetch(STS, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      grantType: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      audience: provider,
+      scope: 'https://www.googleapis.com/auth/cloud-platform',
+      requestedTokenType: 'urn:ietf:params:oauth:token-type:access_token',
+      subjectToken: oidc,
+      subjectTokenType: 'urn:ietf:params:oauth:token-type:jwt',
+    }),
   });
-  if (!res.ok) throw new Error(`Google sign-in failed (${res.status}): ${await res.text()}`);
-  return (await res.json()).access_token;
+  if (!sts.ok) throw await failure('Google token exchange (check the pool provider: issuer, allowed audience, attribute condition)', sts);
+  const federated = (await sts.json()).access_token;
+
+  // 2. IAM Credentials: the federated token for a short-lived token of the service account
+  const email = env.GCP_SERVICE_ACCOUNT_EMAIL.trim();
+  const sa = await fetch(`${IAM_CREDENTIALS}/projects/-/serviceAccounts/${email}:generateAccessToken`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${federated}` },
+    body: JSON.stringify({ scope: [DRIVE_SCOPE], lifetime: '3600s' }),
+  });
+  if (!sa.ok) throw await failure(`Acting as ${email} (check its Workload Identity User grant for this deployment's subject)`, sa);
+  return (await sa.json()).accessToken;
 }
 
 // ---------- Drive ----------
@@ -212,13 +235,15 @@ export async function copyDrive(drive, rootId, out, log) {
 // read: .drive-content/, or content/ when Drive isn't set up. A failed fetch stops the build, so the
 // site already online stays as it is rather than being replaced by the repository's copy.
 export async function syncDrive() {
-  const { GOOGLE_SERVICE_ACCOUNT_KEY: rawKey, DRIVE_FOLDER_ID: folderId } = process.env;
-  if (!rawKey || !folderId) {
-    console.log('Drive sync: not set up (GOOGLE_SERVICE_ACCOUNT_KEY, DRIVE_FOLDER_ID); using content/ from the repository.');
+  const env = process.env;
+  const missing = [...GCP_VARS, 'DRIVE_FOLDER_ID'].filter((k) => !env[k]?.trim());
+  if (missing.length === GCP_VARS.length + 1) {
+    console.log('Drive sync: not set up here; using content/ from the repository.');
     return REPO_CONTENT;
   }
-  const key = readKey(rawKey);
-  const drive = driveClient(await accessToken(key));
+  if (missing.length) throw new Error(`missing ${missing.join(', ')} (the others are set).`);
+  const drive = driveClient(await accessToken(env));
+  const folderId = env.DRIVE_FOLDER_ID;
   const log = [];
   const works = await copyDrive(drive, folderId.trim(), DRIVE_CONTENT, log);
   console.log(`Drive sync: ${works} work(s) fetched from Drive.`);
