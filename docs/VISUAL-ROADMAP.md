@@ -424,6 +424,8 @@ What the site has today, which the plan has to fit:
   released, so 6 rooms never sit in memory at once.
 
 ### B5: the foyer
+- Three sketches for the owner to choose from (`scripts/blender/foyer_sketches.py`, pictures in
+  `docs/renders/b5-sketches/`): A classical stone portal, B dark salon, C modern limestone.
 - Model the foyer in Blender as A1–A4 did for room 1: the 6 m volume, the entrance facade with
   its stone and mouldings, the intro text wall, the portrait and signature wall, and its own
   lighting design (a higher space, likely a softer wash and a feature light on the portrait).
