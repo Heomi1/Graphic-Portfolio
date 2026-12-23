@@ -825,7 +825,7 @@ def main():
 
     lay = json.load(open(a.layout))
     S = lay['S']
-    doors = sorted({3, lay['exitWall']}) if lay['exitWall'] is not None else [3]
+    doors = lay.get('doors') or (sorted({3, lay['exitWall']}) if lay['exitWall'] is not None else [3])
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -915,7 +915,7 @@ def main():
     if a.bake:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from bake_room import bake_shell
-        bake_shell(a.bake, S, mats, size=a.bake_size, samples=a.bake_samples, parts=a.bake_parts.split(','), denoise=a.bake_denoise)
+        bake_shell(a.bake, S, doors, mats, size=a.bake_size, samples=a.bake_samples, parts=a.bake_parts.split(','), denoise=a.bake_denoise)
         return
     if a.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend))

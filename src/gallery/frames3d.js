@@ -206,7 +206,9 @@ export class FrameMaker {
     if (mount) { // a 3 mm mount board with its window cut at 45 degrees
       const t = 3, b = mount / MM;
       const board = section({ pts: [[0, t], [b - t, t], [b, 0]] }, [[[0, t], [b - t, t]], [[b - t, t], [b, 0]]]);
-      mesh(sweep(board, openW, openH), own(this.make.mat()), pz);
+      const m = own(this.make.mat());
+      if (f.parts.length) m.userData.shade = { open: new THREE.Vector2(openW / 2, openH / 2), lip: (innerLip(f) - f.picture) * MM - 0.003 };
+      mesh(sweep(board, openW, openH), m, pz);
     }
     const picture = mesh(new THREE.PlaneGeometry(iw, ih), null, z);
     picture.castShadow = picture.receiveShadow = false; // the frame's shade on it is worked out in its material

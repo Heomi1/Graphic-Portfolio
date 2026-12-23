@@ -177,6 +177,7 @@ dialog h2 { font-family: var(--serif); font-weight: 500; font-size: clamp(30px, 
 .loader span { font-family: var(--serif); font-size: clamp(32px, 5vw, 56px); font-weight: 500; }
 .loader small { text-transform: uppercase; letter-spacing: 0.18em; font-size: 11px; color: var(--ink-dim); }
 .loader i { width: 120px; height: 1px; margin: 12px auto 0; background: linear-gradient(90deg, transparent, var(--ink), transparent); animation: sweep 1.6s ease-in-out infinite; }
+body.loading-rooms .loader i { width: 220px; background: linear-gradient(90deg, var(--ink) calc(var(--load, 0) * 100%), rgba(255, 255, 255, 0.18) 0); animation: none; }
 @keyframes sweep { 50% { opacity: 0.2; transform: scaleX(0.4); } }
 .loader.done { opacity: 0; visibility: hidden; }
 /* when the opening card takes over, the loader just fades from black, without its own lettering */
@@ -247,6 +248,17 @@ dialog h2 { font-family: var(--serif); font-weight: 500; font-size: clamp(30px, 
   content: ''; width: 1px; height: 26px; background: linear-gradient(currentColor, transparent);
   animation: cue 2.2s ease-in-out infinite; transform-origin: top;
 }
+/* the rooms load behind the card: a hairline along its foot fills up, then the cue invites the visitor in */
+.glass-progress {
+  position: absolute; left: clamp(26px, 4.4vw, 56px); right: clamp(26px, 4.4vw, 56px); bottom: clamp(14px, 2vw, 24px); height: 1px;
+  background: rgba(244, 241, 236, 0.16); opacity: 0; transition: opacity 0.8s ease 0.3s;
+}
+.glass-progress::after {
+  content: ''; position: absolute; inset: 0; background: rgba(244, 241, 236, 0.85);
+  transform: scaleX(var(--load, 0)); transform-origin: left; transition: transform 0.5s ease;
+}
+body.loading-rooms .glass-progress { opacity: 1; }
+body.loading-rooms .glass-cue::after { animation: none; opacity: 0; }
 @keyframes cue { 0% { transform: scaleY(0); opacity: 0; } 40% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1) translateY(10px); opacity: 0; } }
 
 .intro-hint {

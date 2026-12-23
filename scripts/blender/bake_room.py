@@ -11,6 +11,7 @@ the site keeps them live (real-time spotlights over the baked room).
 Writes DIR/shell.glb (three.js axes; UV0 world-scale box mapping for surface textures, UV1 the
 lightmap) and DIR/lightmap.exr (linear, half float, ZIP).
 """
+import json
 import math
 import os
 import subprocess
@@ -153,6 +154,16 @@ def _lightmap_uv(shell, margin):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
+def save_lightmap(img, path):
+    """half-float EXR with DWAB compression: about 2 MB instead of 7 for a 2048 lightmap, 0.07% average error,
+    and still no steps in the light (measured against ZIP, PIZ and rounded values)"""
+    sc = bpy.context.scene
+    ims = sc.render.image_settings
+    ims.file_format, ims.color_depth, ims.color_mode = 'OPEN_EXR', '16', 'RGB'
+    ims.exr_codec, ims.quality = 'DWAB', 97
+    img.save_render(path, scene=sc)
+
+
 def _denoise(img, iterations=3):
     """light filtering inside the lightmap's islands: the light is soft, so a small blur that never
     crosses into empty texels removes most of the bake noise without bleeding across seams"""
@@ -290,7 +301,7 @@ def _oidn(shell, light, lm_path, size):
     px[:, :3] = rgb.reshape(-1, 3)
     light.pixels.foreach_set(px.ravel())
     _denoise(light, iterations=3)
-    light.save_render(lm_path, scene=sc)
+    save_lightmap(light, lm_path)
 
 
 def bake_floor_colour(out_dir, S, size=4096, samples=4):
@@ -331,13 +342,14 @@ def bake_floor_colour(out_dir, S, size=4096, samples=4):
     print('baked floor colour', flush=True)
 
 
-def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('lightmap', 'floor'), denoise='oidn'):
+def bake_shell(out_dir, S, doors, mats, size=2048, samples=64, margin=0.002, parts=('lightmap', 'floor'), denoise='oidn'):
     os.makedirs(out_dir, exist_ok=True)
     sc = bpy.context.scene
     _drop_dynamic()
     _neutral_lights()
     with open(os.path.join(out_dir, 'meta.json'), 'w') as f:
-        f.write('{"S": %.4f, "floorHalf": %.4f}\n' % (S, S / 2 + 0.02))
+        json.dump({'S': round(S, 4), 'floorHalf': round(S / 2 + 0.02, 4), 'doors': doors}, f)
+        f.write('\n')
     if 'floor' in parts:
         bake_floor_colour(out_dir, S)
     if 'lightmap' not in parts:
@@ -367,7 +379,7 @@ def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('li
     if denoise == 'blur':
         _denoise(img)
 
-    # half-float EXR, compressed (lossless ZIP): a few MB instead of 64
+    # lossless for the denoiser; the finished lightmap is saved compact
     ims = sc.render.image_settings
     ims.file_format = 'OPEN_EXR'
     ims.color_depth = '16'
@@ -377,6 +389,8 @@ def bake_shell(out_dir, S, mats, size=2048, samples=64, margin=0.002, parts=('li
     img.save_render(lm_path, scene=sc)
     if denoise == 'oidn':
         _oidn(shell, img, lm_path, size)
+    else:
+        save_lightmap(img, lm_path)
     # glTF: keep only the shell, with plain materials named after the room's materials (the browser
     # sets its own surfaces by these names; no textures travel in the file)
     for slot in shell.material_slots:

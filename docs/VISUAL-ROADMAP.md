@@ -360,6 +360,27 @@ What the site has today, which the plan has to fit:
 | B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
 | B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
 
+### Progress: B1, B2, B3 and most of B4 are in place behind `?baked=1`
+
+- **Two bakes instead of five.** Works and their spotlights are not in the bakes, so a room's bake
+  depends only on its size and its doors. Rooms 1 and 4 share `assets/baked/doors-2-3`; rooms 2 and 3
+  are its mirror image and use it mirrored; the last room uses `doors-3`. (Doors: 0 west, 1 north,
+  2 east, 3 south.) New rooms added to the snake repeat these same layouts.
+- **Lightmaps** are half-float EXR with DWAB compression: 2.1 MB instead of 6.8, average error 0.07%,
+  no banding, and three.js reads them as they are. All baked files together are about 10 MB, so the
+  rooms are loaded at once, behind the glass card, not one by one.
+- **Build:** `build-content.mjs` copies `assets/baked` and `assets/surfaces` to `public/baked` with a
+  fingerprint in each name and lists them in `src/generated/baked.json`.
+- **In the site:** `src/gallery/baked.js` builds the rooms and `museum-light.js` lights them.
+  Spotlights are formulas in the materials, not three.js lights: every work is lit all the time, with
+  no shadow maps. The room's own reflections are captured once and again when its pictures arrive.
+- **If the works outgrow the baked size** (11.37 m), or a file is missing, the site shows the old rooms
+  until there is a new bake. Fewer or smaller works keep the baked size.
+- **Checks:** the site at `?baked=1` replaces the separate preview page.
+  `extract-layout.cjs` writes every room's layout and cameras for Blender.
+- **Still to do:** the entrance hall keeps its old look, only brightened to match (B5); tests on real
+  phones and computers (B7); decoding the lightmaps off the main thread if B7 shows a stutter.
+
 ### B1: foundation
 - **Serving the files.** `assets/baked/` is not served by the site today. The build will copy
   each room's files into `public/baked/` with a content hash in each name, listed in a manifest

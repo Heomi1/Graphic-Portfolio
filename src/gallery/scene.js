@@ -73,7 +73,8 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onProgress, onStopsChanged, onFade, onTurn, baked = null }) {
+    this.baked = baked; // BakedRooms, or null for the rooms built in code
     this.container = container;
     this.data = data;
     this.lang = lang;
@@ -129,6 +130,12 @@ export class Gallery {
     const pmrem = new THREE.PMREMGenerator(r);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.24;
+
+    if (this.baked) {
+      this.baked.prepareRenderer(r);
+      this.scene.environment.dispose();
+      this.scene.environment = null; // each baked room reflects itself
+    }
 
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 90);
     this.camPos = new THREE.Vector3(0, 1.6, 4);
@@ -195,11 +202,11 @@ export class Gallery {
     };
   }
 
-  // a run of wall from x0 to x1 (local), y0 to y1
-  wallBox(wall, x0, x1, y0, y1, color) {
+  // a run of wall from x0 to x1 (local), y0 to y1; back: how far its face stands back from the room
+  wallBox(wall, x0, x1, y0, y1, color, back = 0) {
     const w = x1 - x0, h = y1 - y0;
-    const geo = new THREE.BoxGeometry(w, h, WALL_T);
-    geo.translate(x0 + w / 2, y0 + h / 2, -WALL_T / 2);
+    const geo = new THREE.BoxGeometry(w, h, WALL_T - back);
+    geo.translate(x0 + w / 2, y0 + h / 2, -(WALL_T + back) / 2);
     wallUV(geo, 1.6);
     const m = new THREE.Mesh(geo, this.wallMaterial(color));
     m.receiveShadow = true;
@@ -283,7 +290,8 @@ export class Gallery {
       const items = room.works.map((w) => this.measureWork(w, room));
       return { room, k, c, yaw, exitWall, last: k === n - 1, ...this.planRoom(items, exitWall, k === n - 1) };
     });
-    const S = Math.max(9, ...plans.map((p) => p.need));
+    let S = Math.max(9, ...plans.map((p) => p.need));
+    if (this.baked) S = this.baked.size(S, plans.map((p) => this.doorsOf(p)));
     this.S = S;
     const P = S + 2 * WALL_T; // rooms stand back to back, their walls touching
     this.gridCols = plans.length ? plans.at(-1).c.col + 1 : 1;
@@ -327,9 +335,13 @@ export class Gallery {
     this.buildFoyer();
   }
 
+  // the walls of a room that have a doorway (the last room's far wall holds the thank-you note)
+  doorsOf({ exitWall, last }) { return last ? [3] : [exitWall, 3]; }
+
   measureWork(work, room) {
     const wM = work.sizeCm.w / 100, hM = work.sizeCm.h / 100;
-    const frame = buildFrame(work.frame, wM, hM, work.matCm != null ? work.matCm / 100 : null);
+    const mat = work.matCm != null ? work.matCm / 100 : null;
+    const frame = this.baked ? this.baked.frames.build(work.frame, wM, hM, { mat }) : buildFrame(work.frame, wM, hM, mat);
     const label = createLabel(work, this.lang);
     const contentW = frame.outerW + LABEL_GAP + label.widthM;
     const bayW = Math.max(contentW + 1.5, 3.0);
@@ -385,9 +397,9 @@ export class Gallery {
     frame.group.position.set(px, cy, 0);
     frame.group.userData.workIndex = this.works.length;
     wall.group.add(frame.group);
-    this.addContactShadow(wall, px, cy, frame.outerW, frame.outerH);
+    if (!this.baked) this.addContactShadow(wall, px, cy, frame.outerW, frame.outerH);
 
-    if (work.wall) {
+    if (work.wall && !this.baked) {
       // a work can ask for its own wall colour: a painted panel the width of its bay
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(bayW, ROOM_H), this.wallMaterial(work.wall));
       panel.position.set(x + bayW / 2, ROOM_H / 2, 0.0005);
@@ -409,6 +421,7 @@ export class Gallery {
       data: work, room, frame, label, px, cy, wall, space: wall.space,
       cx: x0 + contentW / 2, contentW,
       loaded: 'none',
+      panel: work.wall ? { x: x + bayW / 2, width: bayW, colour: work.wall } : null,
     };
     entry.order = this.works.length;
     this.works.push(entry);
@@ -416,7 +429,7 @@ export class Gallery {
     this.anchors.push({ type: 'work', work: entry, wall, space: wall.space, cx: entry.cx, viewW: bayW * 0.98, viewH: frame.outerH + 1.25, lookY: cy - 0.06 });
     const size = Math.max(frame.outerW, frame.outerH);
     entry.exhibit = this.addExhibit(wall, px, cy, size, { work: entry, track: true });
-    this.addPool(wall, px, cy, size, false, ROOM_H);
+    if (!this.baked) this.addPool(wall, px, cy, size, false, ROOM_H);
   }
 
   // The thank-you note on the last room's far wall, where a door to the next room would be.
@@ -427,7 +440,7 @@ export class Gallery {
     const wall = space.walls[space.exitWall];
     const cx = wall.length / 2;
     const { about } = this.data;
-    this.addText(wall, (l) => [
+    const note = this.addText(wall, (l) => [
       { text: l === 'uk' ? 'Дякую, що завітали' : 'Thank you for visiting', family: SERIF, size: 0.27, weight: 500, color: '#24201c' },
       { text: l === 'uk' ? 'Буду рада вашому листу' : 'I would love to hear from you', family: SERIF, size: 0.105, style: 'italic', color: '#5c544b', gap: 0.07 },
     ], cx, 2.5, { width: SIGN_W, align: 'center' });
@@ -439,7 +452,8 @@ export class Gallery {
       this.emailMesh = email.mesh;
     }
     const ex = this.addExhibit(wall, cx, 2.0, SIGN_W - 0.6, { track: true, soft: true });
-    this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
+    if (!this.baked) this.addPool(wall, cx, 1.95, SIGN_W - 0.6, true, ROOM_H);
+    this.sign = { wall, x: cx, y: 2.0, size: SIGN_W - 0.6, meshes: [note.mesh, this.emailMesh].filter(Boolean) };
     this.anchors.push({ type: 'signoff', wall, space, cx, viewW: SIGN_W + 1.6, viewH: 2.4, lookY: 2.0, exhibit: ex });
   }
 
@@ -465,7 +479,21 @@ export class Gallery {
   // walls, doorways, floor, ceilings, tracks and floor points
   buildShell() {
     const S = this.S;
-    for (const space of this.spaces) {
+    if (this.baked) {
+      const worksIn = (space) => this.works.filter((w) => w.space === space);
+      const lamps = Math.max(0, ...this.spaces.map((s) => worksIn(s).length + (s.last ? 1 : 0)));
+      for (const space of this.spaces) {
+        this.occluders.push(this.baked.build(space, this.doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps));
+      }
+      // outside room 1: the entrance facade, a skin just behind the baked wall, its opening hidden by the baked reveals
+      const south = this.spaces[0]?.walls[3];
+      if (south) {
+        const L = south.length, d = DOOR_W / 2 + 0.02;
+        this.wallBox(south, -WALL_T, L / 2 - d, 0, FOYER_H, null, 0.02);
+        this.wallBox(south, L / 2 + d, L + WALL_T + FACADE_EXT, 0, FOYER_H, null, 0.02);
+        this.wallBox(south, L / 2 - d, L / 2 + d, DOOR_H + 0.02, FOYER_H, null, 0.02);
+      }
+    } else for (const space of this.spaces) {
       const first = space.index === 0;
       for (const wall of space.walls) {
         const L = wall.length;
@@ -515,9 +543,9 @@ export class Gallery {
       hall(0.3, FOYER_H, hallD, xr + 0.15, FOYER_H / 2, z0 + hallD / 2, this.wallMaterial());
     }
 
-    // floor: one big sheet under every room and the hall
+    // floor: one big sheet under every room and the hall (baked rooms bring their own)
     const P = S + 2 * WALL_T;
-    const fx0 = -P / 2 - 16, fx1 = (this.gridCols - 1) * P + P / 2 + 2;
+    const fx0 = -P / 2 - 16, fx1 = this.baked ? -P / 2 : (this.gridCols - 1) * P + P / 2 + 2;
     const fz0 = -P / 2 - FACADE_EXT - 3, fz1 = P * 1.5 + 2;
     const floorGeo = new THREE.PlaneGeometry(fx1 - fx0, fz1 - fz0);
     floorGeo.rotateX(-Math.PI / 2);
@@ -532,7 +560,7 @@ export class Gallery {
     canGeo.rotateX(Math.PI / 2);
     const lensGeo = new THREE.CircleGeometry(0.043, 20);
     const stemGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.14, 8);
-    for (const ex of this.exhibits.filter((e) => e.track)) {
+    for (const ex of this.baked ? [] : this.exhibits.filter((e) => e.track)) {
       const p = ex.pos.clone().addScaledVector(ex.normal, TRACK_OFF);
       p.y = ROOM_H - 0.03;
       const stem = new THREE.Mesh(stemGeo, this.trackMat);
@@ -663,10 +691,12 @@ export class Gallery {
   // Every work has a painted-on pool of light (cheap, always on). A small set of real
   // shadow-casting spotlights follows the visitor, giving nearby frames their highlights and shadows.
   initLights() {
-    this.scene.add(new THREE.HemisphereLight(0xfff1e0, 0x6a4c34, 0.75));
-    this.scene.add(new THREE.AmbientLight(0xfff0e0, 0.12));
+    // with baked rooms these light only the entrance hall, which has no bake yet: raised to match the rooms
+    const k = this.baked ? 3.2 : 1;
+    this.scene.add(new THREE.HemisphereLight(0xfff1e0, 0x6a4c34, 0.75 * k));
+    this.scene.add(new THREE.AmbientLight(0xfff0e0, 0.12 * k));
 
-    const n = this.lowPower ? 3 : 5;
+    const n = this.baked ? 2 : this.lowPower ? 3 : 5; // baked rooms carry their own light: these serve the entrance
     this.spots = [];
     for (let i = 0; i < n; i++) {
       const s = new THREE.SpotLight(0xffeedd, 0, 0, 0.4, 0.55, 2);
@@ -698,7 +728,7 @@ export class Gallery {
   updateSpots(dt) {
     const focus = this.camLook;
     // only light what is in the room the visitor stands in: light doesn't pass through walls
-    const here = this.regionOf(this.camPos);
+    const here = this.baked ? -1 : this.regionOf(this.camPos);
     const nearest = this.exhibits.filter((e) => (e.wall.space ? e.wall.space.index : -1) === here)
       .sort((a, b) => a.pos.distanceToSquared(focus) - b.pos.distanceToSquared(focus))
       .slice(0, this.spots.length);
@@ -714,7 +744,7 @@ export class Gallery {
       const reach = ex.size / 2 + (ex.soft ? 0.6 : 0.3);
       s.angle = Math.min(Math.atan(reach / d) * 1.15, 1.0);
       s.penumbra = ex.soft ? 0.9 : 0.55;
-      s.userData.full = (ex.wall === this.foyer ? (ex.soft ? 2.4 : 4) : 1.6) * d * d * SPOT_LEVEL;
+      s.userData.full = (ex.wall === this.foyer ? (ex.soft ? 2.4 : 4) * (this.baked ? 1.6 : 1) : 1.6) * d * d * SPOT_LEVEL;
       s.shadow.camera.updateProjectionMatrix();
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -1092,10 +1122,11 @@ export class Gallery {
   }
 
   // ---------- lazy image loading ----------
-  loadInto(mesh, url, onDone) {
+  loadInto(mesh, url, onDone, plain = this.baked && mesh.parent?.userData.workIndex !== undefined) {
     this.textureLoader.load(url, (t) => {
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = this.maxAniso;
+      if (plain) { onDone?.(t); return; }
       const mat = mesh.material;
       const old = mat.map;
       mat.map = t;
@@ -1106,7 +1137,7 @@ export class Gallery {
       mat.emissiveIntensity = 0.3;
       mat.needsUpdate = true;
       if (old) old.dispose();
-      onDone?.();
+      onDone?.(t);
     });
   }
 
@@ -1115,7 +1146,8 @@ export class Gallery {
     if (rank[entry.loaded] >= rank[level] || entry.loading === level) return;
     entry.loading = level;
     const url = level === 'large' ? entry.data.image.large : entry.data.image.preview;
-    this.loadInto(entry.frame.picture, url, () => {
+    this.loadInto(entry.frame.picture, url, (t) => {
+      if (this.baked) this.baked.setPicture(entry, t, level);
       if (rank[level] > rank[entry.loaded]) entry.loaded = level;
       entry.loading = null;
       this.cb.onProgress?.(this.works.filter((w) => w.loaded !== 'none').length, this.works.length);
@@ -1134,6 +1166,7 @@ export class Gallery {
   setLanguage(lang) {
     this.lang = lang;
     for (const t of this.texts) t.redraw(lang);
+    this.baked?.refit();
     this.renderer.shadowMap.needsUpdate = true;
     this.applyStop(false);
   }
@@ -1196,6 +1229,7 @@ export class Gallery {
       this.updateSpots(dt);
       this.updateLoading();
     }
+    this.baked?.update(this.scene, this.regionOf(this.camPos), !moving, this.stop?.work);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1214,3 +1248,4 @@ export class Gallery {
   }
 }
 Gallery.prototype.frameCount = 0;
+Gallery.bakedOptions = { roomH: ROOM_H, trackOff: TRACK_OFF, wallColour: ROOM_WALL };

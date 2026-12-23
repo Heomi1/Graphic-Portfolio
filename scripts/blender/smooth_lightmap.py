@@ -9,7 +9,7 @@ import bmesh
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bake_room import smooth_runs  # noqa: E402
+from bake_room import save_lightmap, smooth_runs  # noqa: E402
 
 folder = os.path.abspath(sys.argv[-1])
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -37,8 +37,5 @@ assert (before[done] > 0).mean() > 0.99, 'the lightmap does not match this shell
 out = bpy.data.images.new('out', size, size, alpha=True, float_buffer=True)
 px[..., :3], px[..., 3] = rgb, 1
 out.pixels.foreach_set(px.ravel())
-sc = bpy.context.scene
-ims = sc.render.image_settings
-ims.file_format, ims.color_depth, ims.color_mode, ims.exr_codec = 'OPEN_EXR', '16', 'RGB', 'ZIP'
-out.save_render(path, scene=sc)
+save_lightmap(out, path)
 print('smoothed', path)
