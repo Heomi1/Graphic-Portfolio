@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { FrameMaker, pictureRelief, STANDOFF } from './frames3d.js';
+import { FrameMaker, pictureRelief, weaveFor, STANDOFF } from './frames3d.js';
 import { SPOT_CD, framingSpot, lightRoom, lightWork, setWallUV, trackLamps, wallShadow, wallUV, washersFor, whiteBalance } from './museum-light.js';
 
 const LMI = Math.PI;           // three divides diffuse light by π; Cycles' bake does not
@@ -175,7 +175,8 @@ export class BakedRooms {
       g.add(shade);
       const picture = new THREE.MeshPhysicalMaterial({ color: 0x8d857a, roughness: 0.9 });
       w.frame.picture.material = picture;
-      const { sizeCm } = w.data;
+      const { sizeCm, medium } = w.data;
+      picture.userData.weave = weaveFor({ w: sizeCm.w / 100, h: sizeCm.h / 100 }, medium?.en);
       for (const m of [...w.frame.materials, picture]) {
         const inside = m === picture ? { open: new THREE.Vector2(sizeCm.w / 200, sizeCm.h / 200), lip: w.frame.lip } : m.userData.shade;
         this.hang(room, m, { ...light, ...(inside ? { ...inside, inverse } : {}) });

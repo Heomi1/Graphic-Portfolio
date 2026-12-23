@@ -360,7 +360,7 @@ What the site has today, which the plan has to fit:
 | B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
 | B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
 
-### Progress: B1 to B5 (most of B4) are in place behind `?baked=1`
+### Progress: B1 to B6 (most of B4) are in place behind `?baked=1`
 
 - **Two bakes instead of five.** Works and their spotlights are not in the bakes, so a room's bake
   depends only on its size and its doors. Rooms 1 and 4 share `assets/baked/doors-2-3`; rooms 2 and 3
@@ -442,6 +442,15 @@ What the site has today, which the plan has to fit:
   that have it, canvas texture on unglazed paintings.
 - Light post-processing only where it helps the paintings: subtle ambient occlusion at the
   frames, no bloom on the works.
+- **Done, without glass** (the owner's choice). Pictures: `docs/renders/b6-details/`.
+  - Frame shadows on the wall and on the picture soften with distance from the frame (`SOFT` in
+    `museum-light.js`), instead of ending in a knife edge. With the darkening beside the frames that was
+    already there, no post-processing was needed.
+  - Oak has pores and fibres, wooden and painted frames a hairline joint at the corners, and gilding wears
+    in small chips rather than long smears.
+  - A faint canvas weave on oils and acrylics, going by the work's `medium` text: "Oil on canvas" or plain
+    "Oil" gets it; paper, wood, board (unless "canvas board") and works with no medium do not. It bends
+    the light only: the average colour of the measured pictures stays within 1 %.
 
 ### B7: release
 - Check on a phone, a tablet and a computer: load time on 4G, frame rate, memory.

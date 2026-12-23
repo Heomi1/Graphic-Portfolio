@@ -127,6 +127,43 @@ export function washersFor(normal, S, roomH, trackOff, centre = new THREE.Vector
  * room { min, max, capture } for its reflections, and for what lies inside a frame: inverse (world to the work's
  * frame), open (half size of the opening) and lip (the height of the edge that shades it).
  */
+// Shadow edges soften with distance from what casts them, as from a lamp with a diffuser: the width of the blur
+// is this share of the gap (track lamps with a bare bulb would be nearer 0.05, which looks cut out with a knife).
+const SOFT = 0.16;
+
+/** fine detail for close views, which costs nothing from afar as it fades with the texture's smaller copies */
+function closeDetail(material, sh) {
+  const { grain, weave, mitre } = material.userData;
+  if (grain) {
+    sh.uniforms.mlGrain = { value: grain.map }; sh.uniforms.mlGrainScale = { value: grain.scale };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  float mlPore = texture2D( mlGrain, vMapUv * mlGrainScale ).r * 2.0; // average 1
+  diffuseColor.rgb *= mlPore;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = min( 1.0, roughnessFactor + 0.5 * ( 1.0 - mlPore ) );`);
+  }
+  if (weave) {
+    sh.uniforms.mlWeave = { value: weave.map }; sh.uniforms.mlWeaveScale = { value: weave.scale };
+    const line = 'normal = normalize( tbn * mapN );';
+    if (!THREE.ShaderChunk.normal_fragment_maps.includes(line)) throw new Error('three.js changed its normal maps: update closeDetail()');
+    // thick paint fills the weave: it shows where the brushwork's own relief is low
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(line, `
+    vec2 mlThread = texture2D( mlWeave, vNormalMapUv * mlWeaveScale ).xy * 2.0 - 1.0;
+    mapN.xy += mlThread * ( 1.0 - 0.75 * smoothstep( 0.05, 0.35, length( mapN.xy ) ) );
+    ${line}`));
+  }
+  const pars = `${grain ? 'uniform sampler2D mlGrain; uniform vec2 mlGrainScale;\n' : ''}${weave ? 'uniform sampler2D mlWeave; uniform vec2 mlWeaveScale;\n' : ''}`;
+  if (mitre) { // the hairline where two lengths of moulding meet
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_pars_vertex>', 'attribute vec2 mitre;\nvarying vec2 mlMitre;\n#include <uv_pars_vertex>')
+      .replace('#include <uv_vertex>', 'mlMitre = mitre;\n#include <uv_vertex>');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  float mlGap = mlMitre.y - abs( mlMitre.x ), mlLine = max( 0.00035, fwidth( mlGap ) );
+  diffuseColor.rgb *= 1.0 - ${mitre.toFixed(2)} * ( 0.00035 / mlLine ) * ( 1.0 - smoothstep( 0.0, mlLine * 1.5, mlGap ) );`);
+  }
+  sh.fragmentShader = `${pars}${mitre ? 'varying vec2 mlMitre;\n' : ''}${sh.fragmentShader}`;
+}
+
 export function lightWork(material, { normal, washers, spots, room, inverse = null, open = null, lip = 0 }) {
   const near = washers.slice(0, WASHERS), n = spots.length;
   while (near.length < WASHERS) near.push({ pos: new THREE.Vector3(0, 1e4, 0), aim: new THREE.Vector3(0, 1, 0) });
@@ -136,11 +173,13 @@ export function lightWork(material, { normal, washers, spots, room, inverse = nu
     ...(open ? { mlInv: { value: inverse }, mlOpen: { value: open }, mlLip: { value: lip } } : {}),
   };
   material.defines = { ...material.defines, ...(n ? { ML_SPOTS: n } : {}) };
-  material.customProgramCacheKey = () => `work-${n}-${Boolean(open)}`;
+  const { grain, weave, mitre } = material.userData;
+  material.customProgramCacheKey = () => `work-${n}-${Boolean(open)}-${Boolean(grain)}-${Boolean(weave)}-${mitre || 0}`;
   const vis = open ? ' * mlVis( l )' : '';
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     WORLD_POS(sh);
+    closeDetail(material, sh);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 mlPos;
@@ -151,7 +190,8 @@ uniform float mlLip;
 float mlVis( const in vec3 l ) { // the frame's edge shades what lies inside it
   vec3 p = ( mlInv * vec4( mlPos, 1.0 ) ).xyz, d = ( mlInv * vec4( l, 0.0 ) ).xyz;
   vec2 e = mlOpen - abs( p.xy + d.xy / max( d.z, 0.05 ) * mlLip );
-  return smoothstep( -0.004, 0.004, e.x ) * smoothstep( -0.004, 0.004, e.y );
+  float w = 0.0008 + ${(SOFT / 2).toFixed(3)} * mlLip;
+  return smoothstep( -w, w, e.x ) * smoothstep( -w, w, e.y );
 }` : ''}`)
       .replace('#include <envmap_physical_pars_fragment>', boxProjected('mlMin', 'mlMax', 'mlCap', 'mlPos'))
       .replace('#include <lights_fragment_begin>', noSceneLights())
@@ -235,13 +275,24 @@ void main() { vUv1 = uv1; vXY = position.xy; vec4 w = modelMatrix * vec4( positi
     fragmentShader: `varying vec2 vUv1; varying vec3 vP; varying vec2 vXY;
 uniform sampler2D lm; uniform vec3 wall, spot, target; uniform mat4 inv; uniform vec2 half2, z; uniform float core;
 ${WASH_GLSL}
-float blocked( vec3 l ) { // how much of the ray towards the light runs through the frame's box
+// How much of a lamp the frame's box hides. Seen along the light, each depth z of the box throws its outline on the
+// wall, shifted by k * z and blurred in proportion to z; the point is as dark as the darkest of them. That one is
+// at the front or back of the box, or where the ray crosses its middle or passes equally far outside two sides.
+vec2 shift;
+float cover( float at ) {
+  float zz = clamp( at, z.x, z.y ), w = 0.0006 + ${(SOFT / 2).toFixed(3)} * zz;
+  vec2 e = half2 - abs( vXY + shift * zz );
+  return smoothstep( -w, w, e.x ) * smoothstep( -w, w, e.y );
+}
+float over( float v ) { return abs( v ) < 1e-4 ? 1e-4 : v; }
+float blocked( vec3 l ) {
   vec3 d = ( inv * vec4( l, 0.0 ) ).xyz;
-  vec2 k = d.xy / max( d.z, 0.05 );
-  k = mix( vec2( 1e-5 ), k, step( vec2( 1e-5 ), abs( k ) ) );
-  vec2 a = ( -half2 - vXY ) / k, b = ( half2 - vXY ) / k, lo = min( a, b ), hi = max( a, b );
-  float run = min( min( hi.x, hi.y ), z.y ) - max( max( lo.x, lo.y ), z.x );
-  return smoothstep( 0.0, 0.004, run );
+  shift = d.xy / max( d.z, 0.05 );
+  vec2 side = sign( vXY ), out2 = abs( vXY ) - half2, k = side * shift;
+  float c = max( cover( z.x ), cover( z.y ) );
+  c = max( c, cover( -vXY.x / over( shift.x ) ) );
+  c = max( c, cover( -vXY.y / over( shift.y ) ) );
+  return max( c, cover( ( out2.y - out2.x ) / over( k.x - k.y ) ) );
 }
 void main() {
   // nothing behind the work itself: from far off or from the side it could show through a thin label

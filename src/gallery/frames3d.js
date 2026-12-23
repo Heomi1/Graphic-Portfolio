@@ -113,9 +113,62 @@ export function normalsFromHeight(height, w, h, sx, sy, wrapX = false) {
   return out;
 }
 
+/** pores and fibres of oak over 80 by 400 mm, grain along v; average 0.5 */
+function oakPores() {
+  const W = 256, H = 512, v = new Float32Array(W * H).fill(1), out = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    v[y * W + x] += (noise(x / 2, y / 128 * 4, W / 2) - 0.5) * 0.1 + (noise(x / 8, y / 64, W / 8) - 0.5) * 0.06;
+  }
+  for (let k = 0; k < 1500; k++) { // open pores: short dark dashes, crowded into bands as in ring-porous wood
+    const x = Math.floor(hash(k, 1) * W), y = Math.floor(hash(k, 2) * H);
+    if (noise(x / 16, 3, W / 16) < hash(k, 5) * 0.9) continue;
+    const len = 4 + hash(k, 3) * 16, deep = 0.12 + 0.22 * hash(k, 4);
+    for (let i = 0; i < len; i++) v[((y + i) % H) * W + x] -= deep * Math.sin((Math.PI * (i + 0.5)) / len);
+  }
+  const mean = v.reduce((a, b) => a + b) / v.length;
+  for (let i = 0; i < v.length; i++) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = Math.min(255, Math.max(0, (v[i] / mean) * 127.5)); out[i * 4 + 3] = 255; }
+  const t = dataTexture(out, W, H);
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+const THREADS = 16, PITCH = 0.0008; // plain-woven linen, 12.5 threads to the centimetre
+/** the slopes of plain-woven canvas, THREADS threads each way; repeats both ways */
+function canvasWeave() {
+  const N = 256, h = new Float32Array(N * N), out = new Uint8Array(N * N * 4), per = N / THREADS;
+  const even = Array.from({ length: 2 * THREADS }, (_, i) => 0.75 + 0.5 * hash(i, 9)); // no two threads are alike
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    // hand-stretched: the threads wander a little
+    const X = (x + 0.5) / per + 0.45 * (noise(y / 24 + 7, 5, N / 24 | 0) - 0.5) * Math.sin((Math.PI * y) / N), Y = (y + 0.5) / per + 0.9 * (noise(x / 32, 3, N / 32) - 0.5);
+    const i = (Math.floor(X) + THREADS) % THREADS, j = (Math.floor(Y) + THREADS) % THREADS, u = X - Math.floor(X), v = Y - Math.floor(Y);
+    // whichever thread lies on top here: a low ridge along its own direction, dipping where it goes under
+    const [across, along, own] = (i + j) % 2 ? [u, v, even[i]] : [v, u, even[THREADS + j]];
+    h[y * N + x] = Math.sin(Math.PI * across) ** 0.8 * (0.88 + 0.12 * Math.sin(Math.PI * along)) * own * 0.00004;
+  }
+  const k = N / (THREADS * PITCH) / 2;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const at = (a, b) => h[((b + N) % N) * N + ((a + N) % N)], i = (y * N + x) * 4;
+    const nx = -(at(x + 1, y) - at(x - 1, y)) * k, ny = -(at(x, y + 1) - at(x, y - 1)) * k;
+    out[i] = 127.5 + 127.5 * Math.max(-1, Math.min(1, nx)); out[i + 1] = 127.5 + 127.5 * Math.max(-1, Math.min(1, ny)); out[i + 2] = out[i + 3] = 255;
+  }
+  const t = dataTexture(out, N, N);
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+let weave = null;
+/** the canvas showing through a picture's paint, for lightWork; oils and acrylics are taken to be
+ * on canvas unless they name another support; null for the rest */
+export function weaveFor({ w, h }, medium = '') {
+  const woven = /canvas|linen/i.test(medium) || (/\b(oil|acrylic)/i.test(medium) && !/board|panel|wood|copper|mdf/i.test(medium));
+  if (!woven || /paper/i.test(medium)) return null;
+  weave ??= canvasWeave();
+  return { map: weave, scale: new THREE.Vector2(w, h).divideScalar(THREADS * PITCH) };
+}
+
 /** one metre of water gilding, laid out along the frame (x) and across its cross-section (y) */
 function gilding(name, part) {
-  const W = 1024, H = 192;
+  const W = 2048, H = 192;
   const colour = new Uint8Array(W * H * 4), orm = new Uint8Array(W * H * 4), height = new Float32Array(W * H);
   const enc = (v) => 255 * Math.min(1, Math.max(0, v)) ** (1 / 2.2);
   for (let y = 0; y < H; y++) {
@@ -129,12 +182,14 @@ function gilding(name, part) {
       const soft = noise(u * 24, s * 0.05, 24), fine = noise(u * 220, s * 0.5, 220), grit = noise(u * 500, s * 1.2, 500);
       // leaves are about 80 mm wide and overlap by a few millimetres: the double layer reads a touch richer
       const lap = (u * 12 + 0.06 * soft) % 1, lapped = lap < 0.05 ? 1 : 0;
-      const worn = Math.max(0, Math.min(1, (edge * 0.75 + soft * 0.55 + fine * 0.35 - 0.98) * 4));
+      // worn in patches a few millimetres across, more on ridges and where hands have been
+      const patch = noise(u * 130, s * 0.13 + 40, 130);
+      const worn = Math.max(0, Math.min(1, (edge * 0.5 + soft * 0.4 + patch * 0.5 + fine * 0.25 + grit * 0.15 - 1.12) * 4));
       const dust = Math.max(0, 0.75 - open) * (0.6 + 0.4 * fine);
       const tone = 0.93 + 0.1 * soft + 0.03 * lapped;
       const c = [0.88 * tone, 0.505 * tone, 0.19 * tone].map((v, j) => {
         const bole = [0.3, 0.075, 0.035][j], dirt = [0.16, 0.095, 0.045][j];
-        const a = v + (bole - v) * worn * 0.7;
+        const a = v + (bole - v) * worn * 0.92;
         return a + (dirt - a) * Math.min(0.75, dust);
       });
       for (let j = 0; j < 3; j++) colour[k * 4 + j] = enc(c[j]);
@@ -163,6 +218,7 @@ export class FrameMaker {
     this.prepare = prepare;
     const S = (o) => new THREE.MeshPhysicalMaterial(o);
     const wood = { map: oakColour, normalMap: oakNormal, vertexColors: true };
+    this.pores = { map: oakPores(), scale: new THREE.Vector2(1.83 / 0.08, 1.83 / 0.4) };
     this.make = {
       oak: () => S({ ...wood, color: new THREE.Color(0.95, 0.86, 0.72), roughness: 0.55 }),
       darkOak: () => S({ ...wood, color: new THREE.Color(0.42, 0.29, 0.2), roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.3 }),
@@ -196,7 +252,13 @@ export class FrameMaker {
       if (gold) {
         if (!this.gilding.has(name)) this.gilding.set(name, gilding(name, part));
         m = own(this.gilding.get(name).clone());
-      } else m = own(this.make[part.mat]());
+      } else {
+        m = this.make[part.mat]();
+        // gesso and leaf cover a gilded frame's corners; bare and painted wood shows the joint
+        m.userData.mitre = /oak/i.test(part.mat) ? 0.55 : 0.3;
+        if (m.map) m.userData.grain = this.pores;
+        own(m);
+      }
       mesh(sweep(part, W, H, gold, f.beads), m, STANDOFF);
     }
     const pz = STANDOFF + f.picture * MM;
@@ -231,7 +293,7 @@ function tint(geo) {
 
 /** the cross-section round a W x H rectangle; u runs along the frame, v across it (swapped for wood grain) */
 function sweep(part, W, H, gilded = false, beads = null) {
-  const pos = [], nor = [], uv = [], col = [], idx = [];
+  const pos = [], nor = [], uv = [], col = [], idx = [], mitre = [];
   const sides = [ // run direction, inward direction, half length, half distance
     [[1, 0], [0, 1], W / 2, H / 2], [[0, 1], [-1, 0], H / 2, W / 2],
     [[-1, 0], [0, -1], W / 2, H / 2], [[0, -1], [1, 0], H / 2, W / 2],
@@ -241,6 +303,7 @@ function sweep(part, W, H, gilded = false, beads = null) {
       const along = end * (hl - x * MM), off = x * MM - hd;
       pos.push(r[0] * along + q[0] * off, r[1] * along + q[1] * off, z * MM);
       nor.push(q[0] * n[0], q[1] * n[0], n[1]);
+      mitre.push(along, hl - x * MM); // place along the run, and where the corner cuts it
       const a = along + side * 0.37;
       if (gilded) uv.push(a, s / part.len); else uv.push((s * MM + side * 0.31) / 1.83, a / 1.83);
       const c = 0.2 + 0.8 * open;
@@ -262,6 +325,7 @@ function sweep(part, W, H, gilded = false, beads = null) {
           pos.push(r[0] * a + q[0] * (x - hd) + bp.getX(v), r[1] * a + q[1] * (x - hd) + bp.getY(v), beads.z * MM + bp.getZ(v));
           nor.push(bn.getX(v), bn.getY(v), bn.getZ(v));
           uv.push(a + side * 0.37 + bp.getX(v), 0.3);
+          mitre.push(0, 1);
           const c = 0.35 + (0.65 * bp.getZ(v)) / (beads.r * MM);
           col.push(c, c, c);
         }
@@ -274,6 +338,7 @@ function sweep(part, W, H, gilded = false, beads = null) {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('mitre', new THREE.Float32BufferAttribute(mitre, 2));
   geo.setIndex(idx);
   return geo;
 }
