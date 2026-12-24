@@ -178,6 +178,10 @@ Decisions made with the owner at the start of v3:
 
 ## Open items / v2 candidates
 
+- A proper interface for managing the gallery (owner's plan for a later version), instead of
+  editing Drive folders and info docs by hand. Until then, content checks such as an unedited
+  template info doc or a size that doesn't match the photo were deliberately not added.
+
 - Automatic Drive → site sync (choose: folder shared by link + Google API key, or a service account;
   run on a Vercel schedule or a "rebuild" button) instead of copying by hand.
 - Owner's feedback on v1 (pending, the starting point of the v2 session).
