@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: '13,43 * * * *'
   workflow_dispatch:
+    inputs:
+      try:
+        description: "A room's id (as in its address, e.g. demo-room-3): bake it as a trial, without publishing"
+        default: ''
 
 permissions:
   contents: read
@@ -29,10 +33,12 @@ jobs:
       wanted: ${{ steps.look.outputs.wanted }}
     steps:
       - id: look
+        env:
+          TRY: ${{ inputs.try }}
         run: |
           rooms=$(curl -fsS --retry 3 "$SITE/rebake.json" | jq -c '.rooms')
           echo "Rooms with REBAKE: $rooms" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$rooms" = "[]" ]; then echo wanted=false; else echo wanted=true; fi >> "$GITHUB_OUTPUT"
+          if [ "$rooms" = "[]" ] && [ -z "$TRY" ]; then echo wanted=false; else echo wanted=true; fi >> "$GITHUB_OUTPUT"
 
   plan:
     needs: look
@@ -46,11 +52,13 @@ jobs:
       say: ${{ steps.plan.outputs.say }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: main } # not the commit at the time of the schedule: a bake may have landed since
+        with: { ref: '${{ github.ref_name }}' } # not the commit at the time of the schedule: a bake may have landed since
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install --no-save --no-package-lock "$PLAYWRIGHT" && npx playwright install --with-deps chromium
       - id: plan
+        env:
+          TRY: ${{ inputs.try }}
         run: node scripts/bake/plan.mjs .bake
       - if: steps.plan.outputs.any == 'true'
         uses: actions/upload-artifact@v7
@@ -66,7 +74,7 @@ jobs:
       matrix: { job: "${{ fromJSON(needs.plan.outputs.shells) }}" }
     steps: &bake
       - uses: actions/checkout@v7
-        with: { ref: main }
+        with: { ref: '${{ github.ref_name }}' }
       - uses: actions/setup-python@v7
         with: { python-version: '3.13' }
       - name: Install Blender
@@ -112,7 +120,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        with: { ref: main }
+        with: { ref: '${{ github.ref_name }}' }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - uses: actions/setup-python@v7
@@ -139,7 +147,9 @@ jobs:
           sleep 3
           SITE=http://localhost:4173 node scripts/bake/boot.cjs
       - name: Publish
+        if: ${{ !inputs.try }}
         env:
+          BRANCH: ${{ github.ref_name }}
           SAY: ${{ needs.plan.outputs.say }}
         run: |
           git config user.name 'github-actions[bot]'
@@ -147,5 +157,5 @@ jobs:
           git add assets/baked assets/surfaces/floor_colour.jpg
           git diff --cached --quiet && { echo 'Nothing changed.'; exit 0; }
           git commit -m "Baked rooms (automatic)" -m "$SAY"
-          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          for i in 1 2 3; do git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH" && exit 0; sleep 5; done
           exit 1

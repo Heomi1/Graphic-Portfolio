@@ -35,6 +35,7 @@ for (const d of await fs.readdir(BAKED)) metas[d] = JSON.parse(await fs.readFile
 const bakedS = metas.hall.S;
 
 let rooms = await layouts(bakedS); // no smaller than the baked size
+for (const r of rooms) r.rebake ||= r.id === process.env.TRY; // a trial
 const wanted = rooms.filter((r) => r.rebake);
 let S = bakedS;
 const plan = { S, resized: false, shells: [], hall: false, bounces: [] };
@@ -42,6 +43,7 @@ if (wanted.length) {
   if (rooms[0].S > bakedS + 1e-3) {
     S = Math.ceil(rooms[0].S / STEP - 1e-6) * STEP;
     rooms = await layouts(S);
+    for (const r of rooms) r.rebake ||= r.id === process.env.TRY;
     Object.assign(plan, { S, resized: true, hall: true });
   }
   const have = new Set(plan.resized ? [] : Object.keys(metas));
