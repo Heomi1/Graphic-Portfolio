@@ -34,7 +34,7 @@ const metas = {};
 for (const d of await fs.readdir(BAKED)) metas[d] = JSON.parse(await fs.readFile(path.join(BAKED, d, 'meta.json'), 'utf8'));
 const bakedS = metas.hall.S;
 
-let rooms = await layouts(bakedS); // no smaller than the baked size
+let rooms = await layouts(Math.max(bakedS, process.env.TRY ? +process.env.TRY_SIZE || 0 : 0)); // no smaller than the baked size
 for (const r of rooms) r.rebake ||= r.id === process.env.TRY; // a trial
 const wanted = rooms.filter((r) => r.rebake);
 let S = bakedS;

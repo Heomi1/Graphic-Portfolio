@@ -12,12 +12,15 @@ on:
       try:
         description: "A room's id (as in its address, e.g. demo-room-3): bake it as a trial, without publishing"
         default: ''
+      size:
+        description: 'With a trial: also bake every room at least this large (m), e.g. 12'
+        default: ''
 
 permissions:
   contents: read
 
 concurrency: # one at a time; a run that is baking is left to finish
-  group: bake
+  group: bake-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -59,6 +62,7 @@ jobs:
       - id: plan
         env:
           TRY: ${{ inputs.try }}
+          TRY_SIZE: ${{ inputs.size }}
         run: node scripts/bake/plan.mjs .bake
       - if: steps.plan.outputs.any == 'true'
         uses: actions/upload-artifact@v7
@@ -85,11 +89,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: plan, path: .bake }
       - uses: actions/download-artifact@v8
-        with: { pattern: 'bake-doors-*', path: .bake/parts }
-      - name: Put this run's own shells in place
-        run: |
-          mkdir -p .bake/out
-          for d in .bake/parts/bake-*; do [ -d "$d" ] && mv "$d" ".bake/out/${d##*/bake-}"; done; true
+        with: { pattern: 'bake-doors-*', path: .bake/out, merge-multiple: true } # this run's own shells, if any
       - name: Fetch the scanned materials
         if: ${{ !startsWith(matrix.job.name, 'bounce-') }}
         run: python scripts/blender/fetch_textures.py
@@ -97,9 +97,11 @@ jobs:
         env:
           NAME: ${{ matrix.job.name }}
           ROOM: ${{ matrix.job.room }}
-        run: scripts/bake/bake.sh "$NAME" "$ROOM"
+        run: |
+          scripts/bake/bake.sh "$NAME" "$ROOM"
+          mkdir .bake/up && mv ".bake/out/$NAME" .bake/up/ # the artifact keeps the folder's name
       - uses: actions/upload-artifact@v7
-        with: { name: 'bake-${{ matrix.job.name }}', path: '.bake/out/${{ matrix.job.name }}', if-no-files-found: error, include-hidden-files: true, retention-days: 3 }
+        with: { name: 'bake-${{ matrix.job.name }}', path: .bake/up, if-no-files-found: error, include-hidden-files: true, retention-days: 3 }
 
   bounces:
     needs: [plan, shells]
@@ -132,12 +134,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: plan, path: .bake }
       - uses: actions/download-artifact@v8
-        with: { pattern: 'bake-*', path: .bake/parts }
+        with: { pattern: 'bake-*', path: .bake/out, merge-multiple: true }
       - name: Check the bakes and put them in place
-        run: |
-          mkdir -p .bake/out
-          for d in .bake/parts/bake-*; do mv "$d" ".bake/out/${d##*/bake-}"; done
-          python scripts/bake/install.py .bake
+        run: python scripts/bake/install.py .bake
       - name: Check that the site comes up with them
         run: |
           npm ci
