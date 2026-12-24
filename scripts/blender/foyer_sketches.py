@@ -31,8 +31,8 @@ ap.add_argument('--design', required=True, choices='ABC')
 ap.add_argument('--layout', required=True)
 ap.add_argument('--media', default='public')
 ap.add_argument('--textures', required=True)
-ap.add_argument('--fonts', required=True)
-ap.add_argument('--portrait', required=True)
+ap.add_argument('--fonts', default='', help='not needed with --bake, which leaves out the lettering and the portrait')
+ap.add_argument('--portrait', default='')
 ap.add_argument('--out', required=True)
 ap.add_argument('--samples', type=int, default=128)
 ap.add_argument('--width', type=int, default=1280)
@@ -44,6 +44,8 @@ a = ap.parse_args()
 
 lay = json.load(open(a.layout))
 S = lay['S']
+XR = S / 2 + br.WALL_T - 0.004   # room 1's corner
+XL = 0.004 - (S / 2 + br.WALL_T + 9)  # FACADE_EXT in scene.js
 F = -(S / 2 + br.WALL_T) - 0.004  # the facade's face, just proud of the ends of room 1's side walls
 D = br.DOOR_W / 2
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -301,8 +303,9 @@ def design_c():
         slab('portal', *sorted((s * D, s * (D + 0.06))), 0, top, 0.16, mats['bronze'], 0.002, d0=-0.3)
     slab('portal_top', -D - 0.06, D + 0.06, br.DOOR_H, top, 0.16, mats['bronze'], 0.002, d0=-0.3)
     # bronze letters standing clear of the stone, and light falling down the wall from a slot in the ceiling
-    lettering(mats['bronze'], size=0.4, z=1.78, depth=0.02, lift=t + 0.014)
-    portrait('oak-thin')
+    if not a.bake:
+        lettering(mats['bronze'], size=0.4, z=1.78, depth=0.02, lift=t + 0.014)
+        portrait('oak-thin')
     for ob in bpy.data.objects:
         if ob.name.startswith('work90') and ob.parent is None:
             ob.location.y -= t

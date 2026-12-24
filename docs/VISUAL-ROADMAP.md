@@ -360,7 +360,7 @@ What the site has today, which the plan has to fit:
 | B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
 | B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
 
-### Progress: B1 to B5 (most of B4) are in place behind `?baked=1`
+### Progress: B1 to B6 (most of B4) are in place
 
 - **Two bakes instead of five.** Works and their spotlights are not in the bakes, so a room's bake
   depends only on its size and its doors. Rooms 1 and 4 share `assets/baked/doors-2-3`; rooms 2 and 3
@@ -376,7 +376,7 @@ What the site has today, which the plan has to fit:
   no shadow maps. The room's own reflections are captured once and again when its pictures arrive.
 - **If the works outgrow the baked size** (11.37 m), or a file is missing, the site shows the old rooms
   until there is a new bake. Fewer or smaller works keep the baked size.
-- **Checks:** the site at `?baked=1` replaces the separate preview page.
+- **Checks:** the site itself replaces the separate preview page.
   `extract-layout.cjs` writes every room's layout and cameras for Blender.
 - **Bakes run in passes** of 32 samples (about 4 minutes each on 4 cores, 8 passes a room). Progress is
   saved after each, so an interrupted bake carries on when the same command is run again.
@@ -442,14 +442,50 @@ What the site has today, which the plan has to fit:
   that have it, canvas texture on unglazed paintings.
 - Light post-processing only where it helps the paintings: subtle ambient occlusion at the
   frames, no bloom on the works.
+- **Done, without glass** (the owner's choice). Pictures: `docs/renders/b6-details/`.
+  - Frame shadows on the wall and on the picture soften with distance from the frame (`SOFT` in
+    `museum-light.js`), instead of ending in a knife edge. With the darkening beside the frames that was
+    already there, no post-processing was needed.
+  - Oak has pores and fibres, wooden and painted frames a hairline joint at the corners, and gilding wears
+    in small chips rather than long smears.
+  - `oak-thin` and `black-thin` come with a 7 cm white mount of textured cotton paper (`mat_cm` changes the
+    width, 0 leaves it out); `white-gallery` keeps its smooth one. `docs/renders/b6-mats/`.
+  - `gilded-ornate` carved anew: a great acanthus leaf lies over each corner joint, a flower sits in the middle of
+    each side, and leaf sprays between them are mirrored about it, on punched gold; a laurel moulding inside. The
+    pieces come from `scripts/blender/make_ornament.py` (numpy, scipy, Pillow) and the site bends real geometry to
+    them for any size of work. Same width as before, so no new bake. `docs/renders/b6-ornate/`.
+  - A faint canvas weave on oils and acrylics, going by the work's `medium` text: "Oil on canvas" or plain
+    "Oil" gets it; paper, wood, board (unless "canvas board") and works with no medium do not. It bends
+    the light only: the average colour of the measured pictures stays within 1 %.
 
 ### B7: release
-- Check on a phone, a tablet and a computer: load time on 4G, frame rate, memory.
-- Switch `?baked=1` on for everyone, and remove the old room code once it has been live a while.
+- **On for everyone** without `?baked=1`; `?baked=0` shows the old rooms.
+- **Loading.** Lightmaps, gilding and the relief of each picture are worked out in background workers
+  (`workshop.js`, `worker.js`, `craft.js`), downloads start with the page, colour scans are served as WebP
+  (12 MB of baked files became 9.6), and all shaders are built before the first picture instead of during it.
+  In the test browser (software graphics, slowed four times, 10 Mbit/s) the wait fell from 50 s to about 30 s,
+  nearly all of the rest being its software graphics; the site's own work on the page fell from about 9 s to under 2 s.
+- **Safety nets.** The old rooms are shown if a file is missing, if the works outgrow the bake, or if the last try
+  in the same tab ended in a crash (a phone out of memory). Without workers the page does the work itself. If the
+  graphics card's memory is lost, the page starts again where the visitor stood.
+- **Still to do:** try it on real phones and tablets; about 470 MB of graphics memory is the thing to watch.
+  Remove the old room code once the new one has been live a while (it is the safety net until then).
 
 ### B8: REBAKE (last)
-- As decided above: `REBAKE: true` in a room's `room.txt`, a fingerprint per baked room, and a
-  GitHub Action that bakes changed rooms and commits them so Vercel deploys them.
+What was built, and where it differs from the plan above:
+- **Only bounced light is baked per room** (`bake_bounce.py`): the light the spotlights throw back off paintings,
+  coloured panels and plaster. The spotlights and shadows themselves stay live, because they are now sharper than a
+  lightmap's 2 cm texels. It adds about 9% to a room's light (more beside lit works), 0.45 MB and one or two minutes
+  of baking, on the shared shell's own UVs. The works' colours do not change. `docs/renders/b8-bounce/`.
+- **Outgrown rooms:** a room with `REBAKE: true` also has every shell, the hall and the floor baked at a larger size,
+  rounded up to half a metre. Without it the site keeps showing the old rooms (decided).
+- **How a bake starts:** works come from Google Drive, whose changes make no push, and Vercel reports no deployments to
+  GitHub, so `.github/workflows/bake.yml` looks at the site's `/rebake.json` every half hour. `scripts/bake/plan.mjs`
+  reads the layouts from the site itself, so GitHub needs no access to Drive.
+- **Never stale:** each bake records what it was made for (`Gallery.bakeKey`); if a room has changed, its bounced light is
+  left out until the next bake.
+- **Published by itself,** after `scripts/bake/install.py` has checked every file and its brightness and the site has
+  come up with them. If anything fails, nothing changes.
 
 ### Open points, to settle as they come up
 - Room sizes set by the author (decided earlier: later, not in Stage B). Every size and door

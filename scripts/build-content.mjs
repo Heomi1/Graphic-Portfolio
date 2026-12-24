@@ -59,6 +59,8 @@ async function findFile(dir, re) {
 
 const wallColour = (v) => (/^#?[0-9a-f]{6}$/i.test((v || '').trim()) ? `#${v.trim().replace('#', '')}` : null);
 
+const yes = (v) => /^(true|yes|on|1|так)$/i.test((v || '').trim());
+
 async function exists(file) {
   try { await fs.access(file); return true; } catch { return false; }
 }
@@ -89,7 +91,7 @@ async function processImage(src, outBase) {
   if (Math.max(width, height) < 2000) {
     warn(`${path.relative(CONTENT, src)} is only ${width}×${height}px; it will look soft up close (3000–4000px recommended).`);
   }
-  return { width, height, preview, large };
+  return { width, height, hash, preview, large };
 }
 
 async function buildWork(dir, roomSlug) {
@@ -164,23 +166,28 @@ async function buildAbout() {
 
 // The rooms baked in Blender and their scanned surfaces, copied to public/baked with a fingerprint in each name:
 // browsers may keep them for a year, and a new bake still reaches everyone at once.
-async function buildBaked() {
+async function buildBaked(rooms) {
   await fs.rm(OUT_BAKED, { recursive: true, force: true });
   await fs.mkdir(OUT_BAKED, { recursive: true });
-  const publish = async (file, name) => {
-    const data = await fs.readFile(file);
-    const out = `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}${path.extname(file)}`;
+  const publish = async (file, name, webp = false) => {
+    let data = await fs.readFile(file);
+    if (webp) data = await sharp(data).webp({ quality: 88, smartSubsample: true }).toBuffer();
+    const out = `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}${webp ? '.webp' : path.extname(file)}`;
     await fs.writeFile(path.join(OUT_BAKED, out), data);
     return `/baked/${out}`;
   };
-  const list = { S: 0, floorHalf: 0, surfaces: {}, shells: [] };
+  const list = { S: 0, floorHalf: 0, surfaces: {}, shells: [], bounces: {} };
   for (const f of await listDir(path.join(ROOT, 'assets', 'surfaces'))) {
     const name = path.parse(f.name).name;
-    list.surfaces[name] = await publish(path.join(ROOT, 'assets', 'surfaces', f.name), name);
+    list.surfaces[name] = await publish(path.join(ROOT, 'assets', 'surfaces', f.name), name, /_(colour|tone)$/.test(name)); // colours only: WebP would blur a normal map
   }
   for (const d of await listDir(path.join(ROOT, 'assets', 'baked'))) {
     const dir = path.join(ROOT, 'assets', 'baked', d.name);
     const meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8'));
+    if (meta.bounce) { // the light a room's own works send round it (REBAKE: true)
+      list.bounces[meta.bounce] = { key: meta.key, lightmap: await publish(path.join(dir, 'bounce.exr'), d.name) };
+      continue;
+    }
     if (list.S && Math.abs(list.S - meta.S) > 1e-3) { warn(`baked room ${d.name} is a different size from the others, skipped.`); continue; }
     list.S = meta.S;
     const files = { shell: await publish(path.join(dir, 'shell.glb'), `${d.name}-shell`), lightmap: await publish(path.join(dir, 'lightmap.exr'), `${d.name}-lightmap`) };
@@ -188,6 +195,8 @@ async function buildBaked() {
     list.floorHalf = meta.floorHalf;
     list.shells.push({ doors: meta.doors, ...files });
   }
+  // read by the bake on GitHub (.github/workflows/bake.yml): the rooms whose room.txt says REBAKE: true
+  await fs.writeFile(path.join(ROOT, 'public', 'rebake.json'), JSON.stringify({ rooms: rooms.filter((r) => r.rebake).map((r) => r.id) }));
   await fs.writeFile(path.join(path.dirname(OUT_JSON), 'baked.json'), JSON.stringify(list, null, 2));
 }
 
@@ -197,7 +206,9 @@ async function main() {
   await fs.mkdir(OUT_MEDIA, { recursive: true });
 
   const rooms = [];
-  const loose = { id: 'main', title: null, works: [] };
+  // the first room's own room.txt lies beside its works; only REBAKE is read from it
+  const first = parseInfo((await readText(path.join(CONTENT, 'gallery', 'room.txt'))) || '');
+  const loose = { id: 'main', title: null, rebake: yes(first.rebake), works: [] };
   for (const entry of await listDir(path.join(CONTENT, 'gallery'))) {
     if (!entry.isDirectory()) continue;
     const dir = path.join(CONTENT, 'gallery', entry.name);
@@ -212,6 +223,7 @@ async function main() {
     const room = {
       id: roomSlug,
       title: { en: info.title_en || name, uk: info.title_uk || info.title_en || name },
+      rebake: yes(info.rebake),
       works: [],
     };
     for (const sub of await listDir(dir)) {
@@ -226,7 +238,7 @@ async function main() {
   const data = { about: await buildAbout(), rooms };
   await fs.mkdir(path.dirname(OUT_JSON), { recursive: true });
   await fs.writeFile(OUT_JSON, JSON.stringify(data, null, 2));
-  await buildBaked();
+  await buildBaked(rooms);
 
   const count = rooms.reduce((n, r) => n + r.works.length, 0);
   console.log(`Gallery built: ${rooms.length} room(s), ${count} work(s).`);

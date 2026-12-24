@@ -5,6 +5,7 @@
 //   Portfolio/_about/about (Google Doc)  →   _about/about.txt   (+ photo.*, signature.*)
 //   Portfolio/NN - Title/info (Doc)      →   gallery/NN - Title/info.txt + the image
 //   Portfolio/NN - Room/room (Doc)       →   gallery/NN - Room/room.txt
+//   Portfolio/room (Doc)                 →   gallery/room.txt   (the first room's)
 //   Portfolio/NN - Room/NN - Title/      →   gallery/NN - Room/NN - Title/
 //   Folders starting with "_" (other than _about) are skipped, e.g. "_TEMPLATE - copy me".
 //
@@ -207,6 +208,13 @@ export async function copyDrive(drive, rootId, out, log) {
   } else {
     await fs.cp(path.join(REPO_CONTENT, '_about'), path.join(out, '_about'), { recursive: true });
     warn('Drive has no "_about" folder; using the About text from the repository.');
+  }
+
+  // the works at the top level hang in the first room; a "room" doc beside them is that room's
+  const firstRoom = top.find((x) => isDoc(x) && /^room(\.txt)?$/i.test(x.name));
+  if (firstRoom) {
+    await fs.mkdir(path.join(out, 'gallery'), { recursive: true });
+    await fs.writeFile(path.join(out, 'gallery', 'room.txt'), await text(firstRoom));
   }
 
   // works and rooms: a folder holding a picture is a work, a folder of folders is a room

@@ -353,7 +353,7 @@ def bake_floor_colour(out_dir, S, size=4096, samples=4):
     print('baked floor colour', flush=True)
 
 
-def _bake_in_passes(img, out_dir, size, samples, per_pass=32):
+def _bake_in_passes(img, out_dir, size, samples, per_pass=32, passes_of=('DIRECT', 'INDIRECT')):
     """the light in passes of 32 samples, each with its own random seed, averaged. The sum so far is kept in
     `_progress.npz`, so a bake that is interrupted carries on from its last finished pass when run again"""
     sc = bpy.context.scene
@@ -369,7 +369,7 @@ def _bake_in_passes(img, out_dir, size, samples, per_pass=32):
     px = np.empty(size * size * 4, dtype=np.float32)
     for k in range(done, passes):
         sc.cycles.seed = k
-        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, use_clear=True, target='IMAGE_TEXTURES')
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter=set(passes_of), use_clear=True, target='IMAGE_TEXTURES')
         img.pixels.foreach_get(px)
         total += px
         np.savez(path + '.tmp.npz', total=total, done=k + 1, passes=passes)

@@ -262,13 +262,18 @@ async function enterGallery() {
 function webglAvailable() {
   try {
     const c = document.createElement('canvas');
-    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+    return Boolean(c.getContext('webgl2'));
   } catch { return false; }
 }
 
-// ?baked=1: the rooms baked in Blender. If they cannot be shown (files missing, or the works have outgrown
-// the baked size), the visitor gets the rooms built in code instead.
-const BAKED = new URLSearchParams(location.search).get('baked') === '1';
+// The rooms baked in Blender. If they cannot be shown (files missing, or the works have outgrown the baked
+// size), the visitor gets the rooms built in code instead; ?baked=0 shows those on purpose.
+// A phone that runs out of memory reloads the page without a word: if the last try never got as far as standing
+// steadily in the gallery, this visit uses the lighter rooms too.
+const TRY = 'rooms-try';
+const session = { get: () => { try { return sessionStorage.getItem(TRY); } catch { return null; } }, set: (v) => { try { sessionStorage.setItem(TRY, v); } catch { /* private window */ } } };
+const BAKED = new URLSearchParams(location.search).get('baked') !== '0' && !['started', 'failed'].includes(session.get());
+if (session.get() === 'started') session.set('failed');
 // how much has loaded (0 to 1), shown on the glass card and the plain loader; null when done
 function setLoading(share) {
   const was = document.body.classList.contains('loading-rooms');
@@ -276,13 +281,26 @@ function setLoading(share) {
   document.documentElement.style.setProperty('--load', String(share ?? 1));
   if (was !== (share !== null)) intro?.render();
 }
-async function bakedGallery(Gallery, options) {
+async function loadRooms() {
   setLoading(0);
+  const [{ loadBaked, BakedRooms }, { default: list }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json')]);
+  const assets = await loadBaked(list, { frames: allWorks.map((w) => w.frame), rebaked: data.rooms.filter((r) => r.rebake).map((r) => r.id), onProgress: (n, of) => setLoading(n / of) });
+  return (o) => new BakedRooms(assets, o);
+}
+async function bakedGallery(Gallery, options, rooms) {
   try {
-    const [{ loadBaked, BakedRooms }, { default: list }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json')]);
-    return new Gallery($('#stage'), data, { ...options, baked: new BakedRooms(await loadBaked(list, { onProgress: (n, of) => setLoading(n / of) }), Gallery.bakedOptions) });
+    const make = await rooms;
+    session.set('started');
+    addEventListener('pagehide', () => { if (session.get() === 'started') session.set(''); });
+    const g = new Gallery($('#stage'), data, { ...options, baked: make(Gallery.bakedOptions) });
+    g.renderer.setAnimationLoop(null);
+    await g.baked.warmUp(g.scene, g.camera);
+    g.renderer.setAnimationLoop(() => g.tick());
+    setTimeout(() => session.set(''), 10000);
+    return g;
   } catch (e) {
     console.warn('Baked rooms not shown:', e);
+    session.set('');
     $('#stage').querySelectorAll('canvas').forEach((c) => c.remove());
     return null;
   } finally {
@@ -305,6 +323,9 @@ async function boot() {
     intro = new Intro($('#intro'), { getText: introText, onEnter: enterGallery });
   }
 
+  const rooms = BAKED && loadRooms(); // starts now, alongside the fonts and the rest of the code
+  if (rooms) rooms.catch(() => {}); // dealt with in bakedGallery
+
   // Canvas text needs the web fonts (with Cyrillic) loaded before it is drawn.
   const sample = 'Aa Бб Її Єє';
   const fontsReady = Promise.race([
@@ -326,6 +347,7 @@ async function boot() {
 
   const { Gallery } = await import('./gallery/scene.js');
   const options = {
+    size: +new URLSearchParams(location.search).get('size') || 0, // to lay out rooms for a bake (scripts/bake/plan.mjs)
     lang,
     lowPower,
     onStop: (stop, i) => {
@@ -356,7 +378,7 @@ async function boot() {
     onFootstep: (s) => sound.footstep(s),
     onStopsChanged: () => { if (gallery) { renderDots(); renderProgress(gallery.stops[gallery.index], gallery.index); } },
   };
-  gallery = (BAKED && await bakedGallery(Gallery, options)) || new Gallery($('#stage'), data, options);
+  gallery = (rooms && await bakedGallery(Gallery, options, rooms)) || new Gallery($('#stage'), data, options);
   window.__gallery = gallery; // handy for debugging in the console
   window.__intro = intro;
   renderDots();

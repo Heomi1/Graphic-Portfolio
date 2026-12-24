@@ -1,10 +1,10 @@
-// The rooms baked in Blender (?baked=1): each room's shell with its lightmap and scanned surfaces, and the works
+// The rooms baked in Blender : each room's shell with its lightmap and scanned surfaces, and the works
 // lit to match (museum-light.js). Files come from assets/baked and assets/surfaces through the build, which
 // lists them in src/generated/baked.json.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { FrameMaker, pictureRelief, STANDOFF } from './frames3d.js';
+import { work } from './workshop.js';
+import { FrameMaker, prepareGilding, pictureRelief, weaveFor, STANDOFF } from './frames3d.js';
 import { SPOT_CD, framingSpot, lightRoom, lightWork, setWallUV, trackLamps, wallShadow, wallUV, washersFor, whiteBalance } from './museum-light.js';
 
 const LMI = Math.PI;           // three divides diffuse light by π; Cycles' bake does not
@@ -19,43 +19,64 @@ const HALL_LAMPS = { out: 2.6, y: 5.75, face: { cd: 73, core: 7.5 }, name: { cd:
 /** thrown when the works no longer fit the baked rooms: the site then shows the old rooms until a new bake */
 export class BakeMismatch extends Error {}
 
-/** loads everything the baked rooms need; onProgress(done, total) */
-export async function loadBaked(list, { anisotropy = 8, onProgress } = {}) {
+/** loads everything the baked rooms need; frames: the names of the frames in use; 
+ * rebaked: the ids of the rooms whose own bounced light is wanted (REBAKE); onProgress(done, total) */
+export async function loadBaked(list, { frames = [], rebaked = [], anisotropy = 8, onProgress } = {}) {
   let done = 0, total = 0;
   const step = async (p) => { total++; const r = await p; onProgress?.(++done, total); return r; };
   const image = async (url, srgb, metres) => {
-    const t = await step(new THREE.TextureLoader().loadAsync(url));
+    const t = await step(new THREE.TextureLoader().loadAsync(url).then(async (x) => { await x.image.decode?.().catch(() => {}); return x; })); // unpacked off the page's thread
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = anisotropy;
     if (metres) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / metres, 1 / metres); }
     return t;
   };
   if (!list.hall) throw new BakeMismatch('no bake for the entrance hall');
-  const shell = async (s) => {
-    const [gltf, lightMap] = await Promise.all([step(new GLTFLoader().loadAsync(s.shell)), step(new EXRLoader().loadAsync(s.lightmap))]);
+  const light = async (url) => {
+    const { data, width, height } = await step(work('readLightmap', [new URL(url, location.href).href]));
+    const lightMap = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+    lightMap.minFilter = lightMap.magFilter = THREE.LinearFilter;
+    lightMap.onUpdate = () => { lightMap.image.data = null; }; // on the graphics card now: 34 MB less to hold
     lightMap.channel = 1;
     lightMap.flipY = true; // the EXR's rows run the other way to glTF's UVs
     lightMap.colorSpace = THREE.LinearSRGBColorSpace;
     lightMap.needsUpdate = true;
+    return lightMap;
+  };
+  const shell = async (s) => {
+    const [gltf, lightMap] = await Promise.all([step(new GLTFLoader().loadAsync(s.shell)), light(s.lightmap)]);
     return { doors: s.doors, scene: gltf.scene, lightMap };
   };
+  // a room does without its bounced light rather than not be shown
+  const bounces = new Map();
+  const bounce = async (id) => {
+    const b = list.bounces?.[id];
+    if (b) await light(b.lightmap).then((map) => bounces.set(id, { key: b.key, map }), (e) => console.warn('No bounced light for', id, e));
+  };
   const f = list.surfaces;
-  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, floor, ...shells] = await Promise.all([
+  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, ornMap, ornNormal, ornRough, floor, gilded, , ...shells] = await Promise.all([
     shell(list.hall), image(f.stone_tone, true, 2.4), image(f.plaster_tone, true, 3), image(f.plaster_normal, false, 3), image(f.oak_colour, true), image(f.oak_normal, false),
-    image(f.floor_colour, true), ...list.shells.map(shell),
+    image(f.ornament_colour, true), image(f.ornament_normal, false), image(f.ornament_height, false),
+    image(f.floor_colour, true), step(prepareGilding(frames)), Promise.all(rebaked.map(bounce)), ...list.shells.map(shell),
   ]);
   // the parquet: one image over the whole floor, whose UV0 is (x, -z) in metres
   const h = list.floorHalf;
   floor.repeat.set(1 / (2 * h), -1 / (2 * h));
   floor.offset.set(0.5, (1 + h) / (2 * h));
   Object.assign(hall, { min: list.hall.min, max: list.hall.max, stoneOut: list.hall.stone });
-  return { S: list.S, shells, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal }) };
+  return { S: list.S, shells, bounces, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal, gilded, ornament: { map: ornMap, normalMap: ornNormal, rough: ornRough } }) };
 }
 
 export class BakedRooms {
   constructor(assets, { roomH, trackOff, wallColour }) {
     Object.assign(this, assets, { roomH, trackOff, wallColour });
     this.rooms = [];
+    this.changed = false; // something finished in the background: draw again
+    this.flat = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); // a picture's surface until its relief is ready
+    this.flat.needsUpdate = true;
+    this.bare = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); // and its image until that arrives
+    this.bare.colorSpace = THREE.SRGBColorSpace;
+    this.bare.needsUpdate = true;
     this.coarser = new Set(); // works back on their small image, whose fine relief can be let go
   }
 
@@ -64,9 +85,24 @@ export class BakedRooms {
     r.toneMapping = THREE.NeutralToneMapping; // as Blender's Khronos PBR Neutral, exposure +0.2
     r.toneMappingExposure = 2 ** 0.2;
     this.renderer = r;
+    // lost graphics memory (a phone short of it, or a long sleep) takes the captured reflections with it: start again
+    r.domElement.addEventListener('webglcontextrestored', () => location.reload());
     this.pmrem = new THREE.PMREMGenerator(r);
     // stands in until a room has been captured, so that no material has to be compiled twice
     this.blank = this.pmrem.fromScene(new THREE.Scene(), 0, 0.1, 1, { size: ENV_SIZE }).texture;
+  }
+
+  /** has the graphics card's programs built, side by side, before anything is drawn: one by one they freeze the page */
+  async warmUp(scene, camera) {
+    const r = this.renderer, { toneMapping } = r;
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    r.setRenderTarget(target); // the reflections are captured as plain light, which takes programs of its own
+    r.toneMapping = THREE.NoToneMapping;
+    const captured = r.compileAsync(scene, camera);
+    r.setRenderTarget(null);
+    r.toneMapping = toneMapping;
+    await Promise.race([Promise.all([captured, r.compileAsync(scene, camera)]), new Promise((done) => setTimeout(done, 15000))]);
+    target.dispose();
   }
 
   /** the rooms' size; every room must fit a baked shell */
@@ -124,15 +160,17 @@ export class BakedRooms {
 
   /**
    * Builds one room. works: gallery entries (wall, px, cy, frame, label, panel); signs: { wall, x, y, size, meshes }.
-   * lampCount: the most spotlights any room has. Returns the wall mesh, for clicks to stop at.
+   * lampCount: the most spotlights any room has; key: Gallery.bakeKey(). Returns the wall mesh, for clicks to stop at.
    */
-  build(space, doors, works, signs, lampCount) {
+  build(space, doors, works, signs, lampCount, key) {
     const { shell, mirror } = this.find(doors);
     const centre = space.toWorld(0, 0, 0), S = this.S, H = this.roomH;
     const box = {
       min: new THREE.Vector3(-S / 2, 0, -S / 2).add(centre), max: new THREE.Vector3(S / 2, H, S / 2).add(centre),
       capture: new THREE.Vector3(0, CAPTURE_H, 0).add(centre),
     };
+    const own = this.bounces.get(space.room.id);
+    box.bounce = own?.key === key ? own.map : null; // null: not baked, or the works have changed since
     const lamps = [];
     const spotAt = (c, n, size, cd) => {
       const can = c.clone().addScaledVector(n, this.trackOff); // as fixture() in build_room.py
@@ -173,9 +211,10 @@ export class BakedRooms {
       onTop(shade.material, 2);
       shade.raycast = () => {}; // clicks go to the work, not to its shadow
       g.add(shade);
-      const picture = new THREE.MeshPhysicalMaterial({ color: 0x8d857a, roughness: 0.9 });
+      const picture = new THREE.MeshPhysicalMaterial({ color: 0x8d857a, roughness: 0.9, map: this.bare, normalMap: this.flat });
       w.frame.picture.material = picture;
-      const { sizeCm } = w.data;
+      const { sizeCm, medium } = w.data;
+      picture.userData.weave = weaveFor({ w: sizeCm.w / 100, h: sizeCm.h / 100 }, medium?.en);
       for (const m of [...w.frame.materials, picture]) {
         const inside = m === picture ? { open: new THREE.Vector2(sizeCm.w / 200, sizeCm.h / 200), lip: w.frame.lip } : m.userData.shade;
         this.hang(room, m, { ...light, ...(inside ? { ...inside, inverse } : {}) });
@@ -353,7 +392,7 @@ export class BakedRooms {
   // ---------- pictures ----------
   /** a picture's image has arrived: hang it, with its surface relief */
   setPicture(w, texture, level) {
-    const m = w.frame.picture.material, old = m.map;
+    const m = w.frame.picture.material, old = m.map === this.bare ? null : m.map;
     m.map = texture;
     m.color.set(0xffffff);
     if (!old) this.setRelief(w, texture.image);
@@ -366,17 +405,22 @@ export class BakedRooms {
     if (!old && --room.pending === 0) room.stale = true; // reflect the pictures too
   }
 
-  setRelief(w, image) {
-    const m = w.frame.picture.material, { sizeCm, medium } = w.data;
-    m.normalMap?.dispose();
-    Object.assign(m, pictureRelief(image, sizeCm.w / 100, sizeCm.h / 100, medium?.en));
+  // worked out in the background; only the last one asked for counts
+  async setRelief(w, image) {
+    const m = w.frame.picture.material, { sizeCm, medium } = w.data, turn = w.reliefTurn = (w.reliefTurn ?? 0) + 1;
+    const relief = await pictureRelief(image, sizeCm.w / 100, sizeCm.h / 100, medium?.en);
+    if (turn !== w.reliefTurn) { relief.normalMap.dispose(); return; }
+    if (m.normalMap !== this.flat) m.normalMap?.dispose();
+    Object.assign(m, relief);
     m.needsUpdate = true;
+    this.changed = true;
   }
 
   // ---------- each frame ----------
   /** here: the room the visitor is in (-1: the entrance hall). Returns true if the picture has changed */
   update(scene, here, still, current) {
-    let changed = false;
+    let changed = this.changed;
+    this.changed = false;
     for (const r of this.rooms) {
       const seen = Math.abs(r.space.index - here) <= 2;
       r.space.group.visible = seen;
