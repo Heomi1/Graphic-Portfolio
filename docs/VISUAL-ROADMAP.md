@@ -450,6 +450,10 @@ What the site has today, which the plan has to fit:
     in small chips rather than long smears.
   - `oak-thin` and `black-thin` come with a 7 cm white mount of textured cotton paper (`mat_cm` changes the
     width, 0 leaves it out); `white-gallery` keeps its smooth one. `docs/renders/b6-mats/`.
+  - `gilded-ornate` carved anew: a great acanthus leaf lies over each corner joint, a flower sits in the middle of
+    each side, and leaf sprays between them are mirrored about it, on punched gold; a laurel moulding inside. The
+    pieces come from `scripts/blender/make_ornament.py` (numpy, scipy, Pillow) and the site bends real geometry to
+    them for any size of work. Same width as before, so no new bake. `docs/renders/b6-ornate/`.
   - A faint canvas weave on oils and acrylics, going by the work's `medium` text: "Oil on canvas" or plain
     "Oil" gets it; paper, wood, board (unless "canvas board") and works with no medium do not. It bends
     the light only: the average colour of the measured pictures stays within 1 %.

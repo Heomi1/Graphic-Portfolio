@@ -40,8 +40,9 @@ export async function loadBaked(list, { anisotropy = 8, onProgress } = {}) {
     return { doors: s.doors, scene: gltf.scene, lightMap };
   };
   const f = list.surfaces;
-  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, floor, ...shells] = await Promise.all([
+  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, ornMap, ornNormal, ornRough, floor, ...shells] = await Promise.all([
     shell(list.hall), image(f.stone_tone, true, 2.4), image(f.plaster_tone, true, 3), image(f.plaster_normal, false, 3), image(f.oak_colour, true), image(f.oak_normal, false),
+    image(f.ornament_colour, true), image(f.ornament_normal, false), image(f.ornament_height, false),
     image(f.floor_colour, true), ...list.shells.map(shell),
   ]);
   // the parquet: one image over the whole floor, whose UV0 is (x, -z) in metres
@@ -49,7 +50,7 @@ export async function loadBaked(list, { anisotropy = 8, onProgress } = {}) {
   floor.repeat.set(1 / (2 * h), -1 / (2 * h));
   floor.offset.set(0.5, (1 + h) / (2 * h));
   Object.assign(hall, { min: list.hall.min, max: list.hall.max, stoneOut: list.hall.stone });
-  return { S: list.S, shells, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal }) };
+  return { S: list.S, shells, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal, ornament: { map: ornMap, normalMap: ornNormal, rough: ornRough } }) };
 }
 
 export class BakedRooms {

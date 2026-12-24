@@ -2,6 +2,7 @@
 // round the picture with mitred corners. Hollows carry their own shading (ambient occlusion worked out on the
 // cross-section), and gilding has leaf laps, worn edges with the red bole showing, and uneven shine.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import PROFILES from './frame-profiles.json';
 
 const MM = 0.001;
@@ -79,6 +80,11 @@ function sectionsFor(name) {
   const width = Math.max(0, ...p.parts.flatMap((q) => q.pts.map((r) => r[0])));
   if (p.parts.length) all.push([[width, p.picture], [width + 200, p.picture]]); // the picture closes the inner side
   const out = { ...p, width, parts: p.parts.map((q) => ({ mat: q.mat, ...section(q, all) })) };
+  if (p.carved) { // the band under the carving is built from its relief instead
+    const [a, b] = p.carved, inside = (s) => s.a[0] >= a && s.b[0] <= b && s.b[0] > s.a[0], part = out.parts[0];
+    out.band = part.segs.filter(inside);
+    part.segs = part.segs.filter((s) => !inside(s));
+  }
   sections.set(name, out);
   return out;
 }
@@ -193,28 +199,46 @@ export function weaveFor({ w, h }, medium = '') {
   return { map: weave, scale: new THREE.Vector2(w, h).divideScalar(THREADS * PITCH) };
 }
 
+/** height (0..1) of a bound laurel garland: rows of pointed leaves, each row half covered by the next; u in rows */
+function laurelLeaf(u, v) {
+  let z = 0;
+  for (const [centre, shift, half] of [[0.5, 0, 0.34], [0.17, 0.5, 0.2], [0.83, 0.5, 0.2]]) {
+    for (const back of [0, 1]) {
+      const t = (((u + shift) % 1) + back) / 1.7; // along the leaf, root to tip
+      if (t > 1) continue;
+      const w = half * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.7, d = Math.abs(v - centre) / Math.max(w, 1e-3);
+      if (d < 1) z = Math.max(z, (0.35 + 0.65 * t) * Math.sqrt(1 - d * d) * (1 - 0.3 * Math.exp(-((d / 0.2) ** 2))));
+    }
+  }
+  return z;
+}
+
+// make_ornament.py's strip: its pieces end to end, in mm, and the height its brightest red stands for
+const ORNAMENT = { band: 56, top: 14, total: 328, arm: [0, 156], sprig: [156, 78], flower: [234, 62], plain: [299, 26], step: 2 };
+
 /** one metre of water gilding, laid out along the frame (x) and across its cross-section (y) */
-function gilding(name, part) {
-  const W = 2048, H = 192;
+function gilding(name, part, laurel) {
+  const W = 2048, H = laurel ? 384 : 192;
   const colour = new Uint8Array(W * H * 4), orm = new Uint8Array(W * H * 4), height = new Float32Array(W * H);
   const enc = (v) => 255 * Math.min(1, Math.max(0, v)) ** (1 / 2.2);
   for (let y = 0; y < H; y++) {
     const s = ((y + 0.5) / H) * part.len;
     const seg = part.segs.find((g) => s <= g.s1) || part.segs[part.segs.length - 1];
-    const t = (s - seg.s0) / (seg.s1 - seg.s0);
+    const t = Math.max(0, (s - seg.s0) / (seg.s1 - seg.s0));
     const open = seg.oa + (seg.ob - seg.oa) * t, x = seg.a[0] + (seg.b[0] - seg.a[0]) * t;
     const edge = Math.min(1, Math.max(0, seg.ridge * 1.6));
+    const across = laurel && x > laurel[0] && x < laurel[1] ? (x - laurel[0]) / (laurel[1] - laurel[0]) : -1;
     for (let i = 0; i < W; i++) {
-      const u = i / W, k = y * W + i;
+      const u = i / W, k = y * W + i, leaf = across < 0 ? 1 : laurelLeaf(u * 68, across);
       const soft = noise(u * 24, s * 0.05, 24), fine = noise(u * 220, s * 0.5, 220), grit = noise(u * 500, s * 1.2, 500);
       // leaves are about 80 mm wide and overlap by a few millimetres: the double layer reads a touch richer
       const lap = (u * 12 + 0.06 * soft) % 1, lapped = lap < 0.05 ? 1 : 0;
       // worn in patches a few millimetres across, more on ridges and where hands have been
       const patch = noise(u * 130, s * 0.13 + 40, 130);
       const worn = Math.max(0, Math.min(1, (edge * 0.5 + soft * 0.4 + patch * 0.5 + fine * 0.25 + grit * 0.15 - 1.12) * 4));
-      const dust = Math.max(0, 0.75 - open) * (0.6 + 0.4 * fine);
+      const dust = Math.max(0, 0.75 - open) * (0.6 + 0.4 * fine) + 0.75 * Math.max(0, 0.6 - leaf);
       const tone = 0.93 + 0.1 * soft + 0.03 * lapped;
-      const c = [0.88 * tone, 0.505 * tone, 0.19 * tone].map((v, j) => {
+      const c = (laurel ? [0.87, 0.535, 0.215] : [0.88, 0.505, 0.19]).map((v) => v * tone).map((v, j) => {
         const bole = [0.3, 0.075, 0.035][j], dirt = [0.16, 0.095, 0.045][j];
         const a = v + (bole - v) * worn * 0.92;
         return a + (dirt - a) * Math.min(0.75, dust);
@@ -226,10 +250,7 @@ function gilding(name, part) {
       orm[k * 4 + 2] = 255 * (1 - 0.7 * worn - 0.3 * Math.min(1, dust));
       orm[k * 4 + 3] = 255;
       let z = (soft - 0.5) * 2.2e-4 + (fine - 0.5) * 2.2e-5 + lapped * 6e-6 - worn * 1.5e-5;
-      if (name === 'gilded-ornate' && x > 44 && x < 86) { // gadroons: slanted, swelling lobes on the broad roll
-        const v = (x - 44) / 42, lobe = Math.abs(Math.sin(Math.PI * (u * 36 + 0.9 * v)));
-        z += 0.0032 * Math.sin(Math.PI * v) ** 0.6 * Math.sqrt(lobe);
-      }
+      if (across >= 0) z += 0.0034 * leaf;
       height[k] = z;
     }
   }
@@ -240,7 +261,8 @@ function gilding(name, part) {
 
 /** textures: { oakColour, oakNormal } (1.83 m scans, grain along v); prepare: called once on each new material */
 export class FrameMaker {
-  constructor({ oakColour, oakNormal, prepare = () => {} }) {
+  constructor({ oakColour, oakNormal, ornament, prepare = () => {} }) {
+    this.ornament = ornament;
     for (const t of [oakColour, oakNormal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
     this.prepare = prepare;
     const S = (o) => new THREE.MeshPhysicalMaterial(o);
@@ -278,7 +300,7 @@ export class FrameMaker {
       const gold = part.mat === 'gold';
       let m;
       if (gold) {
-        if (!this.gilding.has(name)) this.gilding.set(name, gilding(name, part));
+        if (!this.gilding.has(name)) this.gilding.set(name, gilding(name, part, f.laurel));
         m = own(this.gilding.get(name).clone());
       } else {
         m = this.make[part.mat]();
@@ -288,6 +310,11 @@ export class FrameMaker {
         own(m);
       }
       mesh(sweep(part, W, H, gold, f.beads), m, STANDOFF);
+    }
+    if (f.band) {
+      const { map, normalMap, rough } = this.ornament;
+      this.relief ??= readHeights(rough.image);
+      mesh(mergeGeometries([carve(f, W, H, this.relief), clasps(f, W, H, this.relief)]), own(new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: rough, metalnessMap: rough, metalness: 1, roughness: 1, vertexColors: true })), STANDOFF);
     }
     const pz = STANDOFF + f.picture * MM;
     const openW = iw + 2 * mount, openH = ih + 2 * mount;
@@ -310,6 +337,107 @@ export class FrameMaker {
     const lip = mount ? 0.003 : f.parts.length ? (innerLip(f) - f.picture) * MM : 0;
     return { group, picture, materials, outerW: W, outerH: H, depth: f.parts.length ? STANDOFF + top * MM : pz, lip };
   }
+}
+
+function readHeights(image) {
+  const cv = document.createElement('canvas');
+  cv.width = image.width; cv.height = image.height;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0);
+  const px = ctx.getImageData(0, 0, cv.width, cv.height).data, out = new Uint8Array(cv.width * cv.height);
+  for (let i = 0; i < out.length; i++) out[i] = px[i * 4];
+  return { data: out, w: cv.width, h: cv.height };
+}
+
+/** what lies along half a side of `half` mm, from the corner to the middle: [piece start, its length, how much of it] */
+function layPieces(half) {
+  const O = ORNAMENT, x0 = O.arm[1], out = [];
+  const plain = (len) => { for (let left = len; left > 0.01; left -= O.plain[1]) out.push([O.plain[0], Math.min(O.plain[1], left)]); };
+  if (half <= x0) return [[O.arm[0], half]]; // a tiny frame: the arms meet
+  out.push(O.arm);
+  let free = half - x0;
+  const middle = free >= O.flower[1];
+  if (middle) free -= O.flower[1];
+  const n = Math.floor(free / O.sprig[1]), gap = (free - n * O.sprig[1]) / (n + 1);
+  for (let k = 0; k < n; k++) { plain(gap); out.push(O.sprig); }
+  plain(gap);
+  if (middle) out.push(O.flower);
+  return out;
+}
+
+/** the carved band: a grid over it, raised to the relief, each half side mirrored about the middle and the corner */
+function carve(f, W, H, relief) {
+  const pos = [], nor = [], uv = [], col = [], idx = [], O = ORNAMENT, [c0, c1] = f.carved;
+  const rows = Math.round((c1 - c0) / O.step) + 1, band = [];
+  for (let r = 0; r < rows; r++) { // the band's own height, slope and openness under each row
+    const x = c0 + ((c1 - c0) * r) / (rows - 1), s = f.band.find((g) => x <= g.b[0] + 1e-6) || f.band.at(-1);
+    const t = Math.min(1, Math.max(0, (x - s.a[0]) / (s.b[0] - s.a[0]))), mix = (a, b) => a + (b - a) * t;
+    band.push({ c: x - c0, z: mix(s.a[1], s.b[1]), n: [mix(s.na[0], s.nb[0]), mix(s.na[1], s.nb[1])], open: mix(s.oa, s.ob) });
+  }
+  const sides = [[[1, 0], [0, 1], W, H], [[0, 1], [-1, 0], H, W], [[-1, 0], [0, -1], W, H], [[0, -1], [1, 0], H, W]];
+  for (const [r, q, len, across] of sides) {
+    const half = (len / MM) / 2 - c0;
+    for (const end of [-1, 1]) {
+      let from = 0;
+      for (const [start, L] of layPieces(half)) {
+        const cols = Math.max(1, Math.round(L / O.step)), first = pos.length / 3;
+        for (let i = 0; i <= cols; i++) for (const b of band) {
+          const a = Math.max(from + (L * i) / cols, b.c), u = Math.min(start + a - from, start + L); // nothing past the mitre
+          const h = heightAt(relief, Math.min(u, start + L - 0.2), b.c);
+          const along = end * (half - a) * MM, off = (b.c + c0) * MM - across / 2;
+          pos.push(r[0] * along + q[0] * off, r[1] * along + q[1] * off, (b.z + h) * MM);
+          nor.push(q[0] * b.n[0], q[1] * b.n[0], b.n[1]);
+          uv.push(u / O.total, 1 - b.c / O.band);
+          const o = 0.35 + 0.65 * Math.min(1, b.open + h * 0.06);
+          col.push(o, o, o);
+        }
+        for (let i = 0; i < cols; i++) for (let k = 0; k < rows - 1; k++) {
+          const p = first + i * rows + k, n = p + rows;
+          if (end < 0) idx.push(p, n, n + 1, p, n + 1, p + 1); else idx.push(p, n + 1, n, p, p + 1, n + 1);
+        }
+        from += L;
+      }
+    }
+  }
+  return geometry(pos, nor, uv, col, idx);
+}
+
+/** height of the relief, in mm, u mm along make_ornament.py's strip and c mm across it */
+function heightAt(relief, u, c) {
+  const x = Math.min(relief.w - 1, ((u / ORNAMENT.total) * relief.w) | 0), y = Math.min(relief.h - 1, ((c / ORNAMENT.band) * relief.h) | 0);
+  return (relief.data[y * relief.w + x] / 255) * ORNAMENT.top;
+}
+
+function geometry(pos, nor, uv, col, idx) {
+  const geo = new THREE.BufferGeometry();
+  for (const [name, data, size] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]]) geo.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
+  geo.setIndex(idx);
+  return geo;
+}
+
+/** the corner leaf again, small, folded over each corner of the inner laurel moulding */
+function clasps(f, W, H, relief) {
+  const pos = [], nor = [], uv = [], col = [], idx = [], N = 30, k = 0.46, x0 = f.laurel[0] - 3.5, size = ORNAMENT.band * k;
+  const segs = f.parts[0].segs;
+  const under = (x) => Math.max(...segs.filter((s) => x >= Math.min(s.a[0], s.b[0]) && x <= Math.max(s.a[0], s.b[0]) && s.a[0] !== s.b[0])
+    .map((s) => s.a[1] + ((s.b[1] - s.a[1]) * (x - s.a[0])) / (s.b[0] - s.a[0])), 0);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const first = pos.length / 3;
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+      const a = (i / N) * size, b = (j / N) * size, u = Math.max(a, b) / k, c = Math.min(a, b) / k;
+      // only the great leaf: within reach of the diagonal, and nothing of the sprays beside it
+      const h = u - c < 26 ? heightAt(relief, u, c) : 0, low = h < 0.4;
+      pos.push(sx * (W / 2 - (x0 + a) * MM), sy * (H / 2 - (x0 + b) * MM), (under(x0 + Math.min(a, b)) + (low ? -1.2 : h * k + 0.2)) * MM);
+      nor.push(0, 0, 1);
+      uv.push(u / ORNAMENT.total, 1 - c / ORNAMENT.band);
+      col.push(0.95, 0.95, 0.95);
+    }
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const p = first + i * (N + 1) + j, n = p + N + 1;
+      if (sx * sy > 0) idx.push(p, n, n + 1, p, n + 1, p + 1); else idx.push(p, n + 1, n, p, p + 1, n + 1);
+    }
+  }
+  return geometry(pos, nor, uv, col, idx);
 }
 
 function innerLip(f) {
