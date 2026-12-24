@@ -472,8 +472,20 @@ What the site has today, which the plan has to fit:
   Remove the old room code once the new one has been live a while (it is the safety net until then).
 
 ### B8: REBAKE (last)
-- As decided above: `REBAKE: true` in a room's `room.txt`, a fingerprint per baked room, and a
-  GitHub Action that bakes changed rooms and commits them so Vercel deploys them.
+What was built, and where it differs from the plan above:
+- **Only bounced light is baked per room** (`bake_bounce.py`): the light the spotlights throw back off paintings,
+  coloured panels and plaster. The spotlights and shadows themselves stay live, because they are now sharper than a
+  lightmap's 2 cm texels. It adds about 9% to a room's light (more beside lit works), 0.45 MB and one or two minutes
+  of baking, on the shared shell's own UVs. The works' colours do not change. `docs/renders/b8-bounce/`.
+- **Outgrown rooms:** a room with `REBAKE: true` also has every shell, the hall and the floor baked at a larger size,
+  rounded up to half a metre. Without it the site keeps showing the old rooms (decided).
+- **How a bake starts:** works come from Google Drive, whose changes make no push, and Vercel reports no deployments to
+  GitHub, so `.github/workflows/bake.yml` looks at the site's `/rebake.json` every half hour. `scripts/bake/plan.mjs`
+  reads the layouts from the site itself, so GitHub needs no access to Drive.
+- **Never stale:** each bake records what it was made for (`Gallery.bakeKey`); if a room has changed, its bounced light is
+  left out until the next bake.
+- **Published by itself,** after `scripts/bake/install.py` has checked every file and its brightness and the site has
+  come up with them. If anything fails, nothing changes.
 
 ### Open points, to settle as they come up
 - Room sizes set by the author (decided earlier: later, not in Stage B). Every size and door

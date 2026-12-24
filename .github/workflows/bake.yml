@@ -1,0 +1,151 @@
+# Bakes the rooms whose room.txt says REBAKE: true and publishes them (docs/VISUAL-ROADMAP.md, B8).
+#
+# The works come from Google Drive, so a change there makes no push here: this looks at the site itself every half
+# hour. While no room asks for a bake that takes a few seconds. "Run workflow" in the Actions tab looks at once.
+name: Bake rooms
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: # one at a time; a run that is baking is left to finish
+  group: bake
+  cancel-in-progress: false
+
+env:
+  SITE: https://graphic-portfolio-vpi.vercel.app
+  PLAYWRIGHT: playwright@1.66.1
+  BPY: bpy==5.3.1
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      wanted: ${{ steps.look.outputs.wanted }}
+    steps:
+      - id: look
+        run: |
+          rooms=$(curl -fsS --retry 3 "$SITE/rebake.json" | jq -c '.rooms')
+          echo "Rooms with REBAKE: $rooms" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$rooms" = "[]" ]; then echo wanted=false; else echo wanted=true; fi >> "$GITHUB_OUTPUT"
+
+  plan:
+    needs: look
+    if: needs.look.outputs.wanted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      any: ${{ steps.plan.outputs.any }}
+      shells: ${{ steps.plan.outputs.shells }}
+      bounces: ${{ steps.plan.outputs.bounces }}
+      say: ${{ steps.plan.outputs.say }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: main } # not the commit at the time of the schedule: a bake may have landed since
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm install --no-save --no-package-lock "$PLAYWRIGHT" && npx playwright install --with-deps chromium
+      - id: plan
+        run: node scripts/bake/plan.mjs .bake
+      - if: steps.plan.outputs.any == 'true'
+        uses: actions/upload-artifact@v7
+        with: { name: plan, path: .bake, include-hidden-files: true, retention-days: 3 }
+
+  # only when the works have outgrown the rooms: every shell, the hall and the floor, at the new size
+  shells:
+    needs: plan
+    if: needs.plan.outputs.any == 'true' && needs.plan.outputs.shells != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.shells) }}" }
+    steps: &bake
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - name: Install Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libegl1 libsm6 libxi6 libxrender1 libxxf86vm1 libxfixes3 libxkbcommon0
+          pip install -q "$BPY"
+      - uses: actions/download-artifact@v8
+        with: { name: plan, path: .bake }
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'bake-doors-*', path: .bake/parts }
+      - name: Put this run's own shells in place
+        run: |
+          mkdir -p .bake/out
+          for d in .bake/parts/bake-*; do [ -d "$d" ] && mv "$d" ".bake/out/${d##*/bake-}"; done; true
+      - name: Fetch the scanned materials
+        if: ${{ !startsWith(matrix.job.name, 'bounce-') }}
+        run: python scripts/blender/fetch_textures.py
+      - name: Bake
+        env:
+          NAME: ${{ matrix.job.name }}
+          ROOM: ${{ matrix.job.room }}
+        run: scripts/bake/bake.sh "$NAME" "$ROOM"
+      - uses: actions/upload-artifact@v7
+        with: { name: 'bake-${{ matrix.job.name }}', path: '.bake/out/${{ matrix.job.name }}', if-no-files-found: error, include-hidden-files: true, retention-days: 3 }
+
+  bounces:
+    needs: [plan, shells]
+    if: ${{ !cancelled() && needs.plan.outputs.any == 'true' && needs.plan.outputs.bounces != '[]' && needs.shells.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.bounces) }}" }
+    steps: *bake
+
+  # checked first; if anything is wrong the site stays as it is
+  publish:
+    needs: [plan, shells, bounces]
+    if: ${{ !cancelled() && needs.plan.outputs.any == 'true' && needs.shells.result != 'failure' && needs.bounces.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libegl1 libsm6 libxi6 libxrender1 libxxf86vm1 libxfixes3 libxkbcommon0
+          pip install -q "$BPY"
+      - uses: actions/download-artifact@v8
+        with: { name: plan, path: .bake }
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'bake-*', path: .bake/parts }
+      - name: Check the bakes and put them in place
+        run: |
+          mkdir -p .bake/out
+          for d in .bake/parts/bake-*; do mv "$d" ".bake/out/${d##*/bake-}"; done
+          python scripts/bake/install.py .bake
+      - name: Check that the site comes up with them
+        run: |
+          npm ci
+          npm install --no-save --no-package-lock "$PLAYWRIGHT" && npx playwright install --with-deps chromium
+          npm run build
+          npx vite preview --port 4173 --strictPort &
+          sleep 3
+          SITE=http://localhost:4173 node scripts/bake/boot.cjs
+      - name: Publish
+        env:
+          SAY: ${{ needs.plan.outputs.say }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/baked assets/surfaces/floor_colour.jpg
+          git diff --cached --quiet && { echo 'Nothing changed.'; exit 0; }
+          git commit -m "Baked rooms (automatic)" -m "$SAY"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1

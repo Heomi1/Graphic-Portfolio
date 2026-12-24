@@ -100,6 +100,27 @@ content/
 - Encoded images are cached in `node_modules/.cache/gallery-media` by content, so a build only encodes
   new or changed images.
 
+### room.txt
+
+```
+title_en: Watercolours    the room's name (optional)
+title_uk: Акварелі
+REBAKE: true              bake the light for this room (default: false)
+```
+
+The first room, made of the loose works, has its own `room.txt` beside them (in Drive: a `room` Doc at the
+top of the Portfolio folder); only `REBAKE` is read from it.
+
+**While you are hanging works, leave `REBAKE` out.** Changes show at the next deploy: works, frames, spotlights and
+shadows are always drawn live. When the room is settled, set `REBAKE: true` and redeploy. GitHub
+(`.github/workflows/bake.yml`) looks at the site every half hour, bakes, checks the result and publishes it by itself:
+- the light that the lit works throw back onto the walls and floor of that room;
+- larger rooms for the whole gallery, if a work no longer fits (until then the site shows its older, simpler rooms).
+
+If you change the room again while it says `true`, it is shown without its bounced light until it has been baked
+again. To start at once: GitHub → Actions → Bake rooms → Run workflow. GitHub switches the half-hourly look off
+after 60 days without a change in the repository; the same page turns it on again.
+
 ### info.txt
 
 ```

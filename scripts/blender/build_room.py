@@ -773,7 +773,12 @@ def track_and_spots(S, works, mats, spot_power, washer_power, ies_dir):
     """the room's track, its wall-washers, and one framing spot per work"""
     track('', 0, 0, S, mats)
     wall_washers('', 0, 0, S, mats, washer_power, ies_dir)
-    for i, wk in enumerate(works):
+    framing_spots(works, mats, spot_power, ies_dir)
+
+
+def framing_spots(works, mats, spot_power, ies_dir, first=0):
+    """one framing spot per work (or anything with a center, normal, outerW and outerH)"""
+    for i, wk in enumerate(works, first):
         c, nb = to_b(wk['center']), to_b(wk['normal'])
         p = c + nb * TRACK_OFF
         p.z = ROOM_H - 0.045

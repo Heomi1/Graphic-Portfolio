@@ -284,7 +284,7 @@ function setLoading(share) {
 async function loadRooms() {
   setLoading(0);
   const [{ loadBaked, BakedRooms }, { default: list }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json')]);
-  const assets = await loadBaked(list, { frames: allWorks.map((w) => w.frame), onProgress: (n, of) => setLoading(n / of) });
+  const assets = await loadBaked(list, { frames: allWorks.map((w) => w.frame), rebaked: data.rooms.filter((r) => r.rebake).map((r) => r.id), onProgress: (n, of) => setLoading(n / of) });
   return (o) => new BakedRooms(assets, o);
 }
 async function bakedGallery(Gallery, options, rooms) {
@@ -347,6 +347,7 @@ async function boot() {
 
   const { Gallery } = await import('./gallery/scene.js');
   const options = {
+    size: +new URLSearchParams(location.search).get('size') || 0, // to lay out rooms for a bake (scripts/bake/plan.mjs)
     lang,
     lowPower,
     onStop: (stop, i) => {

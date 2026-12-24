@@ -66,16 +66,22 @@ const direct = (colour, l) => `
 
 /**
  * Lights the room itself (walls, floor, mouldings): its lightmap, plus the spotlights on the works, which are not
- * baked. room: { min, max, capture }; clip: stop halfway through the doorways, where the next room takes over;
+ * baked. room: { min, max, capture, bounce }, bounce: the light the room's works send round it, if baked (REBAKE); clip: stop halfway through the doorways, where the next room takes over;
  * reflect: mirror the room in the right place (needs envMap).
  */
 export function lightRoom(material, { spots, room, clip = false, reflect = false }) {
   const n = spots.length;
   material.defines = { ...material.defines, ...(n ? { ML_SPOTS: n } : {}), ...(clip ? { ML_CLIP: '' } : {}) };
-  material.customProgramCacheKey = () => `room-${n}-${clip}-${reflect}`;
+  material.customProgramCacheKey = () => `room-${n}-${clip}-${reflect}-${Boolean(room.bounce)}`;
   material.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, n ? spotUniforms(spots) : {}, { mlMin: { value: room.min }, mlMax: { value: room.max }, mlCap: { value: room.capture } });
+    Object.assign(sh.uniforms, n ? spotUniforms(spots) : {}, { mlMin: { value: room.min }, mlMax: { value: room.max }, mlCap: { value: room.capture }, ...(room.bounce ? { mlBounce: { value: room.bounce } } : {}) });
     WORLD_POS(sh);
+    if (room.bounce) {
+      sh.fragmentShader = `uniform sampler2D mlBounce;\n${sh.fragmentShader}`.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+#ifdef USE_LIGHTMAP
+  irradiance += texture2D( mlBounce, vLightMapUv ).rgb * lightMapIntensity;
+#endif`);
+    }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 mlPos;

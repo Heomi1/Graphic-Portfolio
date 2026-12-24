@@ -80,7 +80,8 @@ const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Gallery {
-  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn, baked = null }) {
+  constructor(container, data, { lang, lowPower = false, onStop, onFocus, onLabel, onCopyEmail, onFootstep, onStopsChanged, onFade, onTurn, baked = null, size = 0 }) {
+    this.minSize = size; // rooms at least this large (m)
     this.baked = baked; // BakedRooms, or null for the rooms built in code
     this.container = container;
     this.data = data;
@@ -303,7 +304,7 @@ export class Gallery {
       const items = room.works.map((w) => this.measureWork(w, room));
       return { room, k, c, yaw, exitWall, last: k === n - 1, ...this.planRoom(items, exitWall, k === n - 1) };
     });
-    let S = Math.max(9, ...plans.map((p) => p.need));
+    let S = Math.max(9, this.minSize, ...plans.map((p) => p.need));
     if (this.baked) S = this.baked.size(S, plans.map((p) => this.doorsOf(p)));
     this.S = S;
     const P = S + 2 * WALL_T; // rooms stand back to back, their walls touching
@@ -350,6 +351,13 @@ export class Gallery {
 
   // the walls of a room that have a doorway (the last room's far wall holds the thank-you note)
   doorsOf({ exitWall, last }) { return last ? [3] : [exitWall, 3]; }
+
+  /** what a bake of this room's bounced light depends on (REBAKE): a bake with another key no longer fits */
+  bakeKey(space) {
+    const works = this.works.filter((w) => w.space === space).map(({ data: d, wall, px, cy }) =>
+      [d.image.hash, d.sizeCm.w, d.sizeCm.h, d.frame, d.matCm, d.wall, wall.order, px.toFixed(2), cy.toFixed(2)]);
+    return JSON.stringify([1, this.S.toFixed(2), this.doorsOf(space), works]);
+  }
 
   measureWork(work, room) {
     const wM = work.sizeCm.w / 100, hM = work.sizeCm.h / 100;
@@ -500,7 +508,7 @@ export class Gallery {
       const worksIn = (space) => this.works.filter((w) => w.space === space);
       const lamps = Math.max(0, ...this.spaces.map((s) => worksIn(s).length + (s.last ? 1 : 0)));
       for (const space of this.spaces) {
-        this.occluders.push(this.baked.build(space, this.doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps));
+        this.occluders.push(this.baked.build(space, this.doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps, this.bakeKey(space)));
       }
     } else for (const space of this.spaces) {
       const first = space.index === 0;

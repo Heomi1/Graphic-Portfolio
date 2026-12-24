@@ -19,8 +19,9 @@ const HALL_LAMPS = { out: 2.6, y: 5.75, face: { cd: 73, core: 7.5 }, name: { cd:
 /** thrown when the works no longer fit the baked rooms: the site then shows the old rooms until a new bake */
 export class BakeMismatch extends Error {}
 
-/** loads everything the baked rooms need; frames: the names of the frames in use; onProgress(done, total) */
-export async function loadBaked(list, { frames = [], anisotropy = 8, onProgress } = {}) {
+/** loads everything the baked rooms need; frames: the names of the frames in use; 
+ * rebaked: the ids of the rooms whose own bounced light is wanted (REBAKE); onProgress(done, total) */
+export async function loadBaked(list, { frames = [], rebaked = [], anisotropy = 8, onProgress } = {}) {
   let done = 0, total = 0;
   const step = async (p) => { total++; const r = await p; onProgress?.(++done, total); return r; };
   const image = async (url, srgb, metres) => {
@@ -31,8 +32,8 @@ export async function loadBaked(list, { frames = [], anisotropy = 8, onProgress 
     return t;
   };
   if (!list.hall) throw new BakeMismatch('no bake for the entrance hall');
-  const shell = async (s) => {
-    const [gltf, { data, width, height }] = await Promise.all([step(new GLTFLoader().loadAsync(s.shell)), step(work('readLightmap', [new URL(s.lightmap, location.href).href]))]);
+  const light = async (url) => {
+    const { data, width, height } = await step(work('readLightmap', [new URL(url, location.href).href]));
     const lightMap = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
     lightMap.minFilter = lightMap.magFilter = THREE.LinearFilter;
     lightMap.onUpdate = () => { lightMap.image.data = null; }; // on the graphics card now: 34 MB less to hold
@@ -40,20 +41,30 @@ export async function loadBaked(list, { frames = [], anisotropy = 8, onProgress 
     lightMap.flipY = true; // the EXR's rows run the other way to glTF's UVs
     lightMap.colorSpace = THREE.LinearSRGBColorSpace;
     lightMap.needsUpdate = true;
+    return lightMap;
+  };
+  const shell = async (s) => {
+    const [gltf, lightMap] = await Promise.all([step(new GLTFLoader().loadAsync(s.shell)), light(s.lightmap)]);
     return { doors: s.doors, scene: gltf.scene, lightMap };
   };
+  // a room does without its bounced light rather than not be shown
+  const bounces = new Map();
+  const bounce = async (id) => {
+    const b = list.bounces?.[id];
+    if (b) await light(b.lightmap).then((map) => bounces.set(id, { key: b.key, map }), (e) => console.warn('No bounced light for', id, e));
+  };
   const f = list.surfaces;
-  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, ornMap, ornNormal, ornRough, floor, gilded, ...shells] = await Promise.all([
+  const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, ornMap, ornNormal, ornRough, floor, gilded, , ...shells] = await Promise.all([
     shell(list.hall), image(f.stone_tone, true, 2.4), image(f.plaster_tone, true, 3), image(f.plaster_normal, false, 3), image(f.oak_colour, true), image(f.oak_normal, false),
     image(f.ornament_colour, true), image(f.ornament_normal, false), image(f.ornament_height, false),
-    image(f.floor_colour, true), step(prepareGilding(frames)), ...list.shells.map(shell),
+    image(f.floor_colour, true), step(prepareGilding(frames)), Promise.all(rebaked.map(bounce)), ...list.shells.map(shell),
   ]);
   // the parquet: one image over the whole floor, whose UV0 is (x, -z) in metres
   const h = list.floorHalf;
   floor.repeat.set(1 / (2 * h), -1 / (2 * h));
   floor.offset.set(0.5, (1 + h) / (2 * h));
   Object.assign(hall, { min: list.hall.min, max: list.hall.max, stoneOut: list.hall.stone });
-  return { S: list.S, shells, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal, gilded, ornament: { map: ornMap, normalMap: ornNormal, rough: ornRough } }) };
+  return { S: list.S, shells, bounces, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal, gilded, ornament: { map: ornMap, normalMap: ornNormal, rough: ornRough } }) };
 }
 
 export class BakedRooms {
@@ -149,15 +160,17 @@ export class BakedRooms {
 
   /**
    * Builds one room. works: gallery entries (wall, px, cy, frame, label, panel); signs: { wall, x, y, size, meshes }.
-   * lampCount: the most spotlights any room has. Returns the wall mesh, for clicks to stop at.
+   * lampCount: the most spotlights any room has; key: Gallery.bakeKey(). Returns the wall mesh, for clicks to stop at.
    */
-  build(space, doors, works, signs, lampCount) {
+  build(space, doors, works, signs, lampCount, key) {
     const { shell, mirror } = this.find(doors);
     const centre = space.toWorld(0, 0, 0), S = this.S, H = this.roomH;
     const box = {
       min: new THREE.Vector3(-S / 2, 0, -S / 2).add(centre), max: new THREE.Vector3(S / 2, H, S / 2).add(centre),
       capture: new THREE.Vector3(0, CAPTURE_H, 0).add(centre),
     };
+    const own = this.bounces.get(space.room.id);
+    box.bounce = own?.key === key ? own.map : null; // null: not baked, or the works have changed since
     const lamps = [];
     const spotAt = (c, n, size, cd) => {
       const can = c.clone().addScaledVector(n, this.trackOff); // as fixture() in build_room.py

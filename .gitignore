@@ -2,9 +2,11 @@ node_modules/
 dist/
 public/media/
 public/baked/
+public/rebake.json
 src/generated/
 .vercel
 .drive-content/
 .env*
 assets-src/
 __pycache__/
+.bake/
