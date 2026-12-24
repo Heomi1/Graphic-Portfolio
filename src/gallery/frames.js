@@ -45,7 +45,7 @@ const PROFILES = {
     ],
     mat: 0,
   },
-  'oak-thin': { rings: [{ width: 0.022, depth: 0.038, bevel: 0.002, mat: 'oak' }], mat: 0 },
+  'oak-thin': { rings: [{ width: 0.022, depth: 0.038, bevel: 0.002, mat: 'oak' }], mat: 0.07 },
   'oak-wide': {
     rings: [
       { width: 0.055, depth: 0.04, bevel: 0.004, mat: 'darkOak' },
@@ -53,7 +53,7 @@ const PROFILES = {
     ],
     mat: 0,
   },
-  'black-thin': { rings: [{ width: 0.018, depth: 0.035, bevel: 0.0015, mat: 'black' }], mat: 0 },
+  'black-thin': { rings: [{ width: 0.018, depth: 0.035, bevel: 0.0015, mat: 'black' }], mat: 0.07 },
   'white-gallery': { rings: [{ width: 0.024, depth: 0.04, bevel: 0.002, mat: 'white' }], mat: 0.07 },
   none: { rings: [], mat: 0 },
 };

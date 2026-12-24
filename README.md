@@ -110,10 +110,11 @@ medium_en: Watercolour on paper
 medium_uk: Акварель на папері
 size_cm: 50 x 35          real size: works hang at true scale relative to each other
 frame: gilded-classic     gilded-classic (default), gilded-ornate, oak-thin, oak-wide,
-                          black-thin, white-gallery (comes with a mat), none
+                          black-thin, white-gallery, none (oak-thin, black-thin and
+                          white-gallery come with a 7 cm white mat)
 wall: #2f4a42             optional colour for the wall panel behind this work
                           (e.g. the soft accents #E9E5EE and #F6F4F8)
-mat_cm: 6                 optional passe-partout width (overrides the frame's default)
+mat_cm: 6                 optional passe-partout width (overrides the frame's default; 0 for none)
 description_en: …
 description_uk: …
 ```

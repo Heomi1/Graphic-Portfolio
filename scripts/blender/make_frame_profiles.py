@@ -5,7 +5,8 @@ sweep these round each picture, so a frame has the same shape in a render, a bak
 
 Each part is a run of points [x, z] in millimetres: x from the frame's outer edge in towards the picture, z
 out from the frame's back. The last x is the frame's width; widths match src/gallery/frames.js, so changing
-to these frames moves nothing on the walls. `picture` is the height the picture (or mount) sits at."""
+to these frames moves nothing on the walls. `picture` is the height the picture (or mount) sits at, `mat` the usual width
+of its mount, and `board` the mount's surface (smooth unless it says paper)."""
 import json
 import math
 import os
@@ -27,14 +28,14 @@ P = {
         [[0, 0], [0, 26]] + arc(3, 26, 3, 180, 90, 5) + [[6, 29]] + arc(6, 43, 14, -90, 0, 10) + [[20, 47], [23, 47]]
         + arc(31, 51, 8, 180, 0, 14) + [[42, 51], [42, 47]] + arc(66, 38, 25.6, 160, 40, 18)
         + [[88, 48], [88, 42]] + arc(94, 42, 6, 180, 235, 6) + [[92, 32.5], [102, 32.5], [102, 29], [108, 26], [108, 13]]}]},
-    'oak-thin': {'picture': 20, 'mat': 0, 'parts': [{'mat': 'oak', 'pts':
+    'oak-thin': {'picture': 20, 'mat': 70, 'board': 'paper', 'parts': [{'mat': 'oak', 'pts':
         [[0, 0], [0, 36.5]] + arc(1.5, 36.5, 1.5, 180, 90, 4) + arc(20.5, 36.5, 1.5, 90, 0, 4) + [[22, 19]]}]},
     # dark oak with a rounded shoulder, a fall towards the picture, an ogee step and a pale oak slip
     'oak-wide': {'picture': 11, 'mat': 0, 'parts': [
         {'mat': 'darkOak', 'pts': [[0, 0], [0, 32]] + arc(6, 32, 6, 180, 97, 8) + [[38, 34], [40, 32], [42, 32]]
             + arc(42, 27, 5, 90, 0, 8) + arc(51, 27, 4, 180, 270, 8) + [[55, 23], [55, 19]]},
         {'mat': 'oak', 'pts': [[55, 19]] + arc(56, 20, 1, 180, 90, 3) + [[63, 21], [67, 17], [67, 10]]}]},
-    'black-thin': {'picture': 18, 'mat': 0, 'parts': [{'mat': 'black', 'pts':
+    'black-thin': {'picture': 18, 'mat': 70, 'board': 'paper', 'parts': [{'mat': 'black', 'pts':
         [[0, 0], [0, 33.5]] + arc(1.5, 33.5, 1.5, 180, 90, 4) + arc(16.5, 33.5, 1.5, 90, 0, 4) + [[18, 17]]}]},
     'white-gallery': {'picture': 20, 'mat': 70, 'parts': [{'mat': 'white', 'pts':
         [[0, 0], [0, 38]] + arc(2, 38, 2, 180, 90, 5) + arc(22, 38, 2, 90, 0, 5) + [[24, 19]]}]},

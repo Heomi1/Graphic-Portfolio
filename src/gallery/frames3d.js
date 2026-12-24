@@ -132,6 +132,33 @@ function oakPores() {
   return t;
 }
 
+const PAPER = 0.16; // metres of paper in one tile
+/** cold-pressed cotton paper: a soft, uneven tooth, as slopes (normal map) and a trace of tone; repeats both ways */
+function paperTooth() {
+  const N = 512, h = new Float32Array(N * N);
+  const layer = (cells, amp, seed) => { // value noise that wraps in both directions
+    const at = (i, j) => hash((i % cells) + seed * 57, (j % cells) + seed * 131);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const X = (x / N) * cells, Y = (y / N) * cells, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
+      h[y * N + x] += (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy - 0.5) * amp;
+    }
+  };
+  layer(24, 3.2e-4, 1); layer(56, 4.2e-4, 2); layer(110, 2.4e-4, 3); layer(230, 7e-5, 4); // from 7 mm swells to fibres
+  const nor = new Uint8Array(N * N * 4), tone = new Uint8Array(N * N * 4), k = N / PAPER / 2;
+  const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, nx = -(at(x + 1, y) - at(x - 1, y)) * k, ny = -(at(x, y + 1) - at(x, y - 1)) * k;
+    const l = 127.5 / Math.sqrt(nx * nx + ny * ny + 1);
+    nor[i] = 127.5 + nx * l; nor[i + 1] = 127.5 + ny * l; nor[i + 2] = 127.5 + l; nor[i + 3] = 255;
+    tone[i] = tone[i + 1] = tone[i + 2] = 245 + Math.max(-22, Math.min(10, h[y * N + x] * 4.5e4)); tone[i + 3] = 255; // hollows a shade darker
+  }
+  const [normalMap, map] = [dataTexture(nor, N, N), dataTexture(tone, N, N, true)];
+  for (const t of [normalMap, map]) t.wrapT = THREE.RepeatWrapping;
+  return { normalMap, map };
+}
+
 const THREADS = 16, PITCH = 0.0008; // plain-woven linen, 12.5 threads to the centimetre
 /** the slopes of plain-woven canvas, THREADS threads each way; repeats both ways */
 function canvasWeave() {
@@ -225,6 +252,7 @@ export class FrameMaker {
       black: () => S({ color: 0x141312, roughness: 0.38, vertexColors: true }),
       white: () => S({ color: 0xf2f0eb, roughness: 0.5, vertexColors: true }),
       mat: () => S({ color: 0xf5f2ea, roughness: 0.95, vertexColors: true }),
+      paper: () => S({ ...(this.paper ??= paperTooth()), color: 0xf4f1ea, roughness: 0.97, vertexColors: true }),
       side: () => S({ color: 0xe9e3d6, roughness: 0.95, vertexColors: true }),
     };
     this.gilding = new Map();
@@ -268,9 +296,12 @@ export class FrameMaker {
     if (mount) { // a 3 mm mount board with its window cut at 45 degrees
       const t = 3, b = mount / MM;
       const board = section({ pts: [[0, t], [b - t, t], [b, 0]] }, [[[0, t], [b - t, t]], [[b - t, t], [b, 0]]]);
-      const m = own(this.make.mat());
+      const m = own(this.make[f.board || 'mat']());
       if (f.parts.length) m.userData.shade = { open: new THREE.Vector2(openW / 2, openH / 2), lip: (innerLip(f) - f.picture) * MM - 0.003 };
-      mesh(sweep(board, openW, openH), m, pz);
+      const geo = sweep(board, openW, openH), p = geo.attributes.position, uv = geo.attributes.uv;
+      // cut from one sheet: its texture runs on past the corners
+      for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / PAPER, p.getY(i) / PAPER);
+      mesh(geo, m, pz);
     }
     const picture = mesh(new THREE.PlaneGeometry(iw, ih), null, z);
     picture.castShadow = picture.receiveShadow = false; // the frame's shade on it is worked out in its material

@@ -448,6 +448,8 @@ What the site has today, which the plan has to fit:
     already there, no post-processing was needed.
   - Oak has pores and fibres, wooden and painted frames a hairline joint at the corners, and gilding wears
     in small chips rather than long smears.
+  - `oak-thin` and `black-thin` come with a 7 cm white mount of textured cotton paper (`mat_cm` changes the
+    width, 0 leaves it out); `white-gallery` keeps its smooth one. `docs/renders/b6-mats/`.
   - A faint canvas weave on oils and acrylics, going by the work's `medium` text: "Oil on canvas" or plain
     "Oil" gets it; paper, wood, board (unless "canvas board") and works with no medium do not. It bends
     the light only: the average colour of the measured pictures stays within 1 %.
