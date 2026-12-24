@@ -167,16 +167,17 @@ async function buildAbout() {
 async function buildBaked() {
   await fs.rm(OUT_BAKED, { recursive: true, force: true });
   await fs.mkdir(OUT_BAKED, { recursive: true });
-  const publish = async (file, name) => {
-    const data = await fs.readFile(file);
-    const out = `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}${path.extname(file)}`;
+  const publish = async (file, name, webp = false) => {
+    let data = await fs.readFile(file);
+    if (webp) data = await sharp(data).webp({ quality: 88, smartSubsample: true }).toBuffer();
+    const out = `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 10)}${webp ? '.webp' : path.extname(file)}`;
     await fs.writeFile(path.join(OUT_BAKED, out), data);
     return `/baked/${out}`;
   };
   const list = { S: 0, floorHalf: 0, surfaces: {}, shells: [] };
   for (const f of await listDir(path.join(ROOT, 'assets', 'surfaces'))) {
     const name = path.parse(f.name).name;
-    list.surfaces[name] = await publish(path.join(ROOT, 'assets', 'surfaces', f.name), name);
+    list.surfaces[name] = await publish(path.join(ROOT, 'assets', 'surfaces', f.name), name, /_(colour|tone)$/.test(name)); // colours only: WebP would blur a normal map
   }
   for (const d of await listDir(path.join(ROOT, 'assets', 'baked'))) {
     const dir = path.join(ROOT, 'assets', 'baked', d.name);

@@ -360,7 +360,7 @@ What the site has today, which the plan has to fit:
 | B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
 | B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
 
-### Progress: B1 to B6 (most of B4) are in place behind `?baked=1`
+### Progress: B1 to B6 (most of B4) are in place
 
 - **Two bakes instead of five.** Works and their spotlights are not in the bakes, so a room's bake
   depends only on its size and its doors. Rooms 1 and 4 share `assets/baked/doors-2-3`; rooms 2 and 3
@@ -376,7 +376,7 @@ What the site has today, which the plan has to fit:
   no shadow maps. The room's own reflections are captured once and again when its pictures arrive.
 - **If the works outgrow the baked size** (11.37 m), or a file is missing, the site shows the old rooms
   until there is a new bake. Fewer or smaller works keep the baked size.
-- **Checks:** the site at `?baked=1` replaces the separate preview page.
+- **Checks:** the site itself replaces the separate preview page.
   `extract-layout.cjs` writes every room's layout and cameras for Blender.
 - **Bakes run in passes** of 32 samples (about 4 minutes each on 4 cores, 8 passes a room). Progress is
   saved after each, so an interrupted bake carries on when the same command is run again.
@@ -459,8 +459,17 @@ What the site has today, which the plan has to fit:
     the light only: the average colour of the measured pictures stays within 1 %.
 
 ### B7: release
-- Check on a phone, a tablet and a computer: load time on 4G, frame rate, memory.
-- Switch `?baked=1` on for everyone, and remove the old room code once it has been live a while.
+- **On for everyone** without `?baked=1`; `?baked=0` shows the old rooms.
+- **Loading.** Lightmaps, gilding and the relief of each picture are worked out in background workers
+  (`workshop.js`, `worker.js`, `craft.js`), downloads start with the page, colour scans are served as WebP
+  (12 MB of baked files became 9.6), and all shaders are built before the first picture instead of during it.
+  In the test browser (software graphics, slowed four times, 10 Mbit/s) the wait fell from 50 s to about 30 s,
+  nearly all of the rest being its software graphics; the site's own work on the page fell from about 9 s to under 2 s.
+- **Safety nets.** The old rooms are shown if a file is missing, if the works outgrow the bake, or if the last try
+  in the same tab ended in a crash (a phone out of memory). Without workers the page does the work itself. If the
+  graphics card's memory is lost, the page starts again where the visitor stood.
+- **Still to do:** try it on real phones and tablets; about 470 MB of graphics memory is the thing to watch.
+  Remove the old room code once the new one has been live a while (it is the safety net until then).
 
 ### B8: REBAKE (last)
 - As decided above: `REBAKE: true` in a room's `room.txt`, a fingerprint per baked room, and a

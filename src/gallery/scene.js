@@ -126,6 +126,7 @@ export class Gallery {
     const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio, this.lowPower ? 1.5 : 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
+    r.debug.checkShaderErrors = import.meta.env.DEV; // asking after each one holds up the page
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.95;
     r.shadowMap.enabled = true;
