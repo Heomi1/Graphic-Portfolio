@@ -169,6 +169,9 @@ Decisions made with the owner at the start of v3:
   fewer than 4 works). Tested against a stand-in Drive and a stand-in token service only.
   Drive's "01 - The First Picture" folder currently holds the Sheep and Red Flower photos and no info
   doc; the photo of "The First Picture" itself is not in Drive, so it drops out once sync is on.
+- Image file names carry a content fingerprint (`<work>-<hash>-preview.webp`), and `/media` is cached
+  as immutable. Before, a picture changed in Drive kept its address, and browsers showed the old one for
+  up to a day: the owner saw the sheep from afar (old preview) and the sculpture up close (new large).
 - The bottom bar's ‹ › still step through all stops in a line (entrance, room middle, works, next room…).
 - `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
   `turnZone` are gone.

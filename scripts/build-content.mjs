@@ -75,7 +75,9 @@ async function processImage(src, outBase) {
   const width = portraitSwap ? meta.height : meta.width;
   const height = portraitSwap ? meta.width : meta.height;
   const write = async (px, suffix, quality) => {
-    const rel = `${outBase}-${suffix}.webp`;
+    // the content's fingerprint is in the name: a changed picture (e.g. replaced in Drive) gets a new
+    // address, so no browser or cache can go on showing the old one
+    const rel = `${outBase}-${hash.slice(0, 10)}-${suffix}.webp`;
     const cached = path.join(CACHE, `${hash}-${px}-${quality}.webp`);
     if (!(await exists(cached))) {
       await sharp(bytes).rotate()
@@ -158,8 +160,10 @@ async function buildAbout() {
   if (photoFile) out.photo = await processImage(photoFile, 'about/photo');
   if (signFile) {
     await fs.mkdir(path.join(OUT_MEDIA, 'about'), { recursive: true });
-    await sharp(signFile).resize({ width: 1200, withoutEnlargement: true }).png().toFile(path.join(OUT_MEDIA, 'about/signature.png'));
-    out.signature = '/media/about/signature.png';
+    const png = await sharp(signFile).resize({ width: 1200, withoutEnlargement: true }).png().toBuffer();
+    const name = `about/signature-${createHash('sha1').update(png).digest('hex').slice(0, 10)}.png`; // fingerprinted, as above
+    await fs.writeFile(path.join(OUT_MEDIA, name), png);
+    out.signature = `/media/${name}`;
   }
   return out;
 }

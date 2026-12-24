@@ -98,7 +98,9 @@ content/
 - Folders starting with `_` (for example `_TEMPLATE - copy me`) are ignored.
 - Recommended image size: 3000–4000 px on the long side. `npm run content` warns about smaller files.
 - Encoded images are cached in `node_modules/.cache/gallery-media` by content, so a build only encodes
-  new or changed images.
+  new or changed images. Their file names in `public/media/` carry a fingerprint of the content, so a
+  picture replaced in Drive gets a new address and browsers (which keep `/media` for a year) never show
+  the old one.
 
 ### room.txt
 
