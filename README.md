@@ -115,13 +115,14 @@ top of the Portfolio folder); only `REBAKE` is read from it.
 
 **While you are hanging works, leave `REBAKE` out.** Changes show at the next deploy: works, frames, spotlights and
 shadows are always drawn live. When the room is settled, set `REBAKE: true` and redeploy. GitHub
-(`.github/workflows/bake.yml`) looks at the site every half hour, bakes, checks the result and publishes it by itself:
+(`.github/workflows/bake.yml`) looks at the site from time to time, bakes, checks the result and publishes it by itself:
 - the light that the lit works throw back onto the walls and floor of that room;
 - larger rooms for the whole gallery, if a work no longer fits (until then the site shows its older, simpler rooms).
 
 If you change the room again while it says `true`, it is shown without its bounced light until it has been baked
-again. To start at once: GitHub → Actions → Bake rooms → Run workflow. GitHub switches the half-hourly look off
-after 60 days without a change in the repository; the same page turns it on again.
+again. The look is scheduled every half hour, but GitHub often skips it for hours. To start at once, when the deploy is
+live: GitHub → Actions → Bake rooms → Run workflow, both boxes empty. GitHub switches the schedule off after 60 days
+without a change in the repository; the same page turns it on again.
 
 ### info.txt
 
@@ -155,6 +156,13 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (Vercel OIDC → Google Workload Identity Federation → service account), when set up |
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
 | `src/gallery/scene.js` | Rooms (snake layout) and entrance, walls, ceiling and track lights, floor points, routed camera walk through doorways, thank-you wall, lazy image loading |
+| `src/gallery/baked.js`, `lightmap.js` | The baked rooms and hall: loading, building, reflections |
+| `src/gallery/museum-light.js` | Light on walls, works and floor: lightmaps, live spotlights, frame shadows |
+| `src/gallery/frames3d.js`, `frame-profiles.json` | Moulded and carved frames |
+| `src/gallery/workshop.js`, `worker.js`, `craft.js` | Heavy sums (gilding, picture relief, lightmaps) in background workers |
+| `scripts/blender/` | Builds and bakes the rooms, hall and ornament in Blender (`bpy`) |
+| `scripts/bake/`, `.github/workflows/bake.yml` | The automatic bake for `REBAKE: true` |
+| `assets/baked/`, `assets/surfaces/` | Finished bakes and surface scans |
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |
 | `src/gallery/text.js` | Museum labels and wall lettering |
 | `src/gallery/textures.js` | Procedural plaster, herringbone parquet, wood, light pools and floor-point textures |

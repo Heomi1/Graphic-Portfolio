@@ -1,6 +1,7 @@
-# Handoff: version 1 → version 2 → version 3
+# Handoff: version 1 → version 2 → version 3 → version 4
 
-Read this first when picking the project up in a new session.
+Read this first when picking the project up in a new session. The sections are in the order things were built, so a later
+one overrides an earlier one: for how the rooms look and are lit, go by **v4**; for getting around, by **v3**.
 
 ## What the site is
 
@@ -176,15 +177,72 @@ Decisions made with the owner at the start of v3:
 - `window.__gallery`: `facing`, `slide(dir)`, `toMiddle()`, `enter()`, `turnBy(dir)`; `toOverview` and
   `turnZone` are gone.
 
-## Open items / v2 candidates
+## v4: the photoreal museum
+
+Version 4 changed how the gallery looks, not how it is walked: the plain code-built rooms became rooms modelled and
+lit in Blender, shown in the browser. It is live for everyone. The full story of each step, with the numbers, is
+in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
+
+### Decisions made with the owner (v4)
+
+- A photoreal museum; quality comes first, and **the paintings' natural colour matters most**. Phones get the same
+  quality as computers.
+- CC0 scans (Poly Haven) and models made in code or with AI. A plain ceiling; a skylight may come later.
+- The floor (satin oak herringbone) is approved as it is: leave it.
+- No glass on the pictures; the canvas weave stays subtle.
+- `gilded-classic` stays as it is. `gilded-ornate` was carved anew with mirrored ornament. `oak-thin` and
+  `black-thin` have a 7 cm mount of textured white paper.
+- Entrance hall: the limestone design (C of three sketches), without its bench, with the rooms' parquet.
+- The opening glass card doubles as the loading screen.
+- Rooms keep one common size for now; a size set by the author is for later.
+- `REBAKE: true` in a room's doc bakes it; finished bakes are checked and published without asking.
+
+### How it works now
+
+- **Baked, shared by all rooms:** the empty room with its wall-washers' light (`assets/baked/doors-2-3`, `doors-3`,
+  mirrored where needed) and the hall (`assets/baked/hall`). They depend only on the room size (11.368 m) and the doors.
+- **Live:** works, frames, labels, spotlights, frame shadows and the hall's lettering. So new works, frames and
+  sizes show at the next deploy without any bake.
+- **Baked per room, only with `REBAKE`:** the light the lit works throw back onto walls and floor. A subtle gain.
+  If the room changes, it is left out until the next bake.
+- **If a work needs a larger room** than 11.368 m, the whole site shows the old code-built rooms until a room
+  with `REBAKE: true` has been baked; that bakes everything larger. A 3 m wide work does this. The frame samples
+  room is exactly at the limit today.
+- **Old rooms** (`?baked=0`) are the safety net: also shown if a file is missing or the last try in the tab crashed.
+- **The bake on GitHub** (`.github/workflows/bake.yml`): reads the live site, never Drive. One room takes about
+  6 minutes, all rooms at a new size about 45. "Run workflow" has two optional boxes for a trial that publishes
+  nothing: `try` (a room id) and `size` (metres). Leave both empty for a normal run.
+
+### Checked, and not checked
+
+- Checked: the owner's phone (about 8 s to load, no freezes); fallbacks; navigation on desktop and an emulated phone; one room
+  alone, as it will be without the demo rooms; both kinds of bake on GitHub as trials.
+- **Not yet run for real:** the last step of a bake, the automatic commit to `main` and the Vercel deploy after it.
+  Watch the first room that gets `REBAKE: true`.
+- **GitHub's schedule is unreliable.** It is set to every half hour, but ran 3 times in its first 21 hours. To start a
+  bake at once, use Actions → Bake rooms → Run workflow after the rebuild is live. It also stops after 60 days without a
+  change in the repository.
+
+### State of the content (25 December 2026)
+
+- Works come from Drive on Production builds. It holds 3 works, so the demo rooms fill in; from 4 works on they
+  disappear by themselves. No room has `REBAKE` yet.
+- The contact details in `content/_about/about.txt` are placeholders (`hello@example.com`).
+
+### Next
+
+1. The first real `REBAKE`, followed through to the live site.
+2. Real works, artist photo, signature, bio and contacts in Drive.
+3. Once the new rooms have been live a while: decide whether to drop the old rooms' code. The outgrown-size case above
+   relies on them, so it needs another answer first.
+4. Later ideas: room sizes set by the author, a skylight, a management interface (below).
+
+## Open items from earlier versions
 
 - A proper interface for managing the gallery (owner's plan for a later version), instead of
   editing Drive folders and info docs by hand. Until then, content checks such as an unedited
   template info doc or a size that doesn't match the photo were deliberately not added.
 
-- Automatic Drive → site sync (choose: folder shared by link + Google API key, or a service account;
-  run on a Vercel schedule or a "rebuild" button) instead of copying by hand.
-- Owner's feedback on v1 (pending, the starting point of the v2 session).
 - Ideas raised but postponed: freestanding partition walls, benches, wall textures or background
   photos per work, footsteps polish.
 
@@ -195,5 +253,6 @@ Decisions made with the owner at the start of v3:
 
 - `npm run dev`, or `npm run build && npx vite preview`.
 - `window.__gallery` in the console: `go(i)`, `snap()`, `setFocus(true)`, `stops`, `works`.
+- `?baked=0` shows the old rooms, `&size=12` with it lays the rooms out at 12 m.
 - Headless screenshots need `--use-angle=swiftshader --enable-unsafe-swiftshader`, and rendering is
   slow there, so call `snap()` before a screenshot instead of waiting for the camera walk.

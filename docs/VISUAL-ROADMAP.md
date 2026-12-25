@@ -360,7 +360,7 @@ What the site has today, which the plan has to fit:
 | B7 | Switch on for everyone; checks on phones, tablets and computers; remove the old room code | n/a | small |
 | B8 | `REBAKE` in `room.txt`: full bake per room plus the GitHub Action | high, per room | medium |
 
-### Progress: B1 to B6 (most of B4) are in place
+### Progress: B1 to B8 are done
 
 - **Two bakes instead of five.** Works and their spotlights are not in the bakes, so a room's bake
   depends only on its size and its doors. Rooms 1 and 4 share `assets/baked/doors-2-3`; rooms 2 and 3
@@ -384,8 +384,6 @@ What the site has today, which the plan has to fit:
 - **Navigation** is version 3 from `main`: the middle of each room, 90° turns (30° on phones), Q / E.
   Like the rest of the site, baked rooms are drawn only when something changes.
 - **The entrance hall** is baked too (B5 below).
-- **Still to do:** tests on real
-  phones and computers (B7); decoding the lightmaps off the main thread if B7 shows a stutter.
 
 ### B1: foundation
 - **Serving the files.** `assets/baked/` is not served by the site today. The build will copy
@@ -468,7 +466,7 @@ What the site has today, which the plan has to fit:
 - **Safety nets.** The old rooms are shown if a file is missing, if the works outgrow the bake, or if the last try
   in the same tab ended in a crash (a phone out of memory). Without workers the page does the work itself. If the
   graphics card's memory is lost, the page starts again where the visitor stood.
-- **Still to do:** try it on real phones and tablets; about 470 MB of graphics memory is the thing to watch.
+- The owner tried it on phones: about 8 s to load, no freezes. **Still to watch:** tablets; about 470 MB of graphics memory is the thing to watch.
   Remove the old room code once the new one has been live a while (it is the safety net until then).
 
 ### B8: REBAKE (last)
@@ -480,7 +478,8 @@ What was built, and where it differs from the plan above:
 - **Outgrown rooms:** a room with `REBAKE: true` also has every shell, the hall and the floor baked at a larger size,
   rounded up to half a metre. Without it the site keeps showing the old rooms (decided).
 - **How a bake starts:** works come from Google Drive, whose changes make no push, and Vercel reports no deployments to
-  GitHub, so `.github/workflows/bake.yml` looks at the site's `/rebake.json` every half hour. `scripts/bake/plan.mjs`
+  GitHub, so `.github/workflows/bake.yml` looks at the site's `/rebake.json` on a schedule (set to half-hourly; GitHub really
+  runs it hours apart, so start it by hand when it matters). `scripts/bake/plan.mjs`
   reads the layouts from the site itself, so GitHub needs no access to Drive.
 - **Never stale:** each bake records what it was made for (`Gallery.bakeKey`); if a room has changed, its bounced light is
   left out until the next bake.

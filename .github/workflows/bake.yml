@@ -1,7 +1,7 @@
 # Bakes the rooms whose room.txt says REBAKE: true and publishes them (docs/VISUAL-ROADMAP.md, B8).
 #
-# The works come from Google Drive, so a change there makes no push here: this looks at the site itself every half
-# hour. While no room asks for a bake that takes a few seconds. "Run workflow" in the Actions tab looks at once.
+# The works come from Google Drive, so a change there makes no push here: this looks at the site itself. GitHub
+# often runs the schedule hours late. While no room asks for a bake that takes a few seconds. "Run workflow" in the Actions tab looks at once.
 name: Bake rooms
 
 on:
