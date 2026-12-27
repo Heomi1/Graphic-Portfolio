@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlaster, makeHerringbone, makeSoftShadow, makeLightPool, makeMarker } from './textures.js';
 import { buildFrame } from './frames.js';
+import { CORNER, DOOR_W, ROOM_SIZES, SIGN_W, hang, padding, planRooms } from './plan.js';
 import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
@@ -21,11 +22,7 @@ const WALL_T = 0.3;
 const HANG_Y = 1.52;          // centre height of works (museum standard ~1.45–1.55 m)
 const ROOM_WALL = '#d8c8ac';  // warm beige
 const LABEL_GAP = 0.16;
-const DOOR_W = 1.9;
 const DOOR_H = 2.9;
-const SIGN_W = 3.4;           // the thank-you note in the last room
-const CORNER = 0.9;           // bare wall kept free at each corner
-const DOOR_CLEAR = 0.6;       // bare wall either side of the doorway
 const TRACK_OFF = 1.7;        // track lights run this far out from the wall
 const FACADE_EXT = 9;         // the outside of the south wall runs on this far past the room
 const SPOT_LEVEL = 0.3; // direct light (spotlights and their painted pools) at 30% of the original
@@ -293,19 +290,18 @@ export class Gallery {
     this.occluders = []; // walls: clicks and hovers stop at them (see firstHit)
     this.spaces = [];
     const rooms = this.data.rooms.filter((r) => r.works.length);
-    const n = rooms.length;
     const cell = (k) => { const col = Math.floor(k / 2), r = k % 2; return { col, row: col % 2 === 0 ? r : 1 - r }; };
-    const plans = rooms.map((room, k) => {
-      const c = cell(k);
-      const prev = k > 0 ? cell(k - 1) : { col: c.col - 1, row: c.row };
-      const next = cell(k + 1);
+    const turn = (k) => {
+      const c = cell(k), prev = k > 0 ? cell(k - 1) : { col: c.col - 1, row: c.row }, next = cell(k + 1);
       const yaw = Math.atan2(prev.col - c.col, prev.row - c.row); // the entrance faces the way you came from
-      const exitWall = localWall(yaw, next.col - c.col, next.row - c.row);
-      const items = room.works.map((w) => this.measureWork(w, room));
-      return { room, k, c, yaw, exitWall, last: k === n - 1, ...this.planRoom(items, exitWall, k === n - 1) };
-    });
-    let S = Math.max(9, this.minSize, ...plans.map((p) => p.need));
+      return { c, yaw, exitWall: localWall(yaw, next.col - c.col, next.row - c.row) };
+    };
+    const sizes = this.minSize ? [Math.max(this.minSize, ROOM_SIZES.at(-1))] : ROOM_SIZES;
+    const plans = planRooms(rooms.map((room) => ({ room, items: room.works.map((w) => this.measureWork(w)) })), (k) => turn(k).exitWall, sizes)
+      .map((p, k) => ({ ...p, ...turn(k), k }));
+    let S = Math.max(...sizes.slice(0, 1), ...plans.map((p) => p.S));
     if (this.baked) S = this.baked.size(S, plans.map((p) => this.doorsOf(p)));
+    for (const p of plans) Object.assign(p, hang(p.items, S, p.exitWall, p.last));
     this.S = S;
     const P = S + 2 * WALL_T; // rooms stand back to back, their walls touching
     this.gridCols = plans.length ? plans.at(-1).c.col + 1 : 1;
@@ -333,15 +329,13 @@ export class Gallery {
 
       // works, spread evenly over their part of a wall, placed in walking order
       for (const part of p.parts) {
-        const dw = p.doorW[part.wall];
-        const x0 = part.side === 'B' ? S / 2 + dw / 2 + DOOR_CLEAR : CORNER;
-        const x1 = part.side === 'A' ? S / 2 - dw / 2 - DOOR_CLEAR : S - CORNER;
+        const { x0, x1 } = part;
         const used = part.items.reduce((s, it) => s + it.bayW, 0);
         const gap = part.items.length ? (x1 - x0 - used) / part.items.length : 0;
         let x = x0 + gap / 2;
         for (const it of part.items) { it.x = x; it.wallIdx = part.wall; x += it.bayW + gap; }
       }
-      for (const it of p.walk) this.placeWork(it, space.walls[it.wallIdx], it.x, it.bayW);
+      for (const it of p.items) this.placeWork(it, p.room, space.walls[it.wallIdx], it.x, it.bayW);
     }
 
     this.buildSignoff();
@@ -359,58 +353,18 @@ export class Gallery {
     return JSON.stringify([1, this.S.toFixed(2), this.doorsOf(space), works]);
   }
 
-  measureWork(work, room) {
+  measureWork(work) {
     const wM = work.sizeCm.w / 100, hM = work.sizeCm.h / 100;
     const mat = work.matCm != null ? work.matCm / 100 : null;
     const frame = this.baked ? this.baked.frames.build(work.frame, wM, hM, { mat }) : buildFrame(work.frame, wM, hM, mat);
     const label = createLabel(work, this.lang);
     const contentW = frame.outerW + LABEL_GAP + label.widthM;
-    const bayW = Math.max(contentW + 1.5, 3.0);
-    return { work, room, frame, label, contentW, bayW };
+    const bayW = contentW + 2 * padding(wM, hM);
+    return { work, frame, label, contentW, bayW };
   }
 
-  // How many works each wall of a room takes, and in what order they are walked past.
-  // A wall with a door (or, in the last room, the thank-you note) takes two, one each side;
-  // a back wall without a door takes three; the side walls share whatever is left.
-  // The walk goes round from the entrance so that the exit comes as late as possible.
-  planRoom(items, exitWall, last) {
-    const doorW = { 3: DOOR_W, [exitWall]: last ? SIGN_W : DOOR_W };
-    const isDoor = (i) => doorW[i] != null;
-    const counts = [0, 0, 0, 0];
-    let left = items.length;
-    const give = (i, k) => { const g = Math.min(k, left); counts[i] += g; left -= g; };
-    if (!isDoor(1)) give(1, 3);
-    give(3, 2);
-    give(exitWall, 2);
-    const sides = [0, 2].filter((i) => !isDoor(i));
-    const pool = sides.length ? sides : [0, 1, 2].filter((i) => !isDoor(i));
-    for (let j = 0; left > 0; j++) give(pool[j % pool.length], 1);
-
-    // parts of walls, clockwise from just past the entrance door; slots in each run left to right
-    const split = (i) => { const a = Math.ceil(counts[i] / 2); return [{ wall: i, side: 'A', count: a }, { wall: i, side: 'B', count: counts[i] - a }]; };
-    const partsOf = (i) => (isDoor(i) ? split(i) : [{ wall: i, count: counts[i] }]);
-    const [southA, southB] = split(3);
-    const parts = [southB, ...partsOf(0), ...partsOf(1), ...partsOf(2), southA];
-    const slots = parts.flatMap((part) => Array.from({ length: part.count }, () => part));
-    if (exitWall === 0) slots.reverse(); // exit on the left: go round anticlockwise
-    parts.forEach((part) => { part.items = []; });
-    const walk = items.map((it, i) => { const part = slots[i]; part.items.push(it); return it; });
-    // walking anticlockwise meets each part's works right to left: keep them in x order on the wall
-    if (exitWall === 0) parts.forEach((part) => part.items.reverse());
-
-    const len = (list) => list.reduce((s, it) => s + it.bayW, 0);
-    let need = 0;
-    for (const i of [0, 1, 2, 3]) {
-      const ps = parts.filter((p) => p.wall === i);
-      need = Math.max(need, isDoor(i)
-        ? 2 * (Math.max(...ps.map((p) => len(p.items))) + doorW[i] / 2 + DOOR_CLEAR + CORNER)
-        : len(ps[0].items) + 2 * CORNER);
-    }
-    return { need, parts, walk, doorW };
-  }
-
-  placeWork(it, wall, x, bayW) {
-    const { work, room, frame, label, contentW } = it;
+  placeWork(it, room, wall, x, bayW) {
+    const { work, frame, label, contentW } = it;
     const x0 = x + (bayW - contentW) / 2;
     const cy = Math.max(HANG_Y, frame.outerH / 2 + 0.55);
     const px = x0 + frame.outerW / 2;

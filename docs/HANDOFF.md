@@ -1,7 +1,8 @@
-# Handoff: version 1 → version 2 → version 3 → version 4
+# Handoff: version 1 → version 2 → version 3 → version 4 → version 5
 
 Read this first when picking the project up in a new session. The sections are in the order things were built, so a later
-one overrides an earlier one: for how the rooms look and are lit, go by **v4**; for getting around, by **v3**.
+one overrides an earlier one: for how many works a room takes, go by **v5**; for how the rooms look and are lit, by
+**v4**; for getting around, by **v3**.
 
 ## What the site is
 
@@ -236,6 +237,19 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
 3. Once the new rooms have been live a while: decide whether to drop the old rooms' code. The outgrown-size case above
    relies on them, so it needs another answer first.
 4. Later ideas: room sizes set by the author, a skylight, a management interface (below).
+
+## v5: room capacity
+
+- **The fault:** every work took at least 3 m of wall and the thank-you wall had to take two, so a sixth work in the
+  last room needed 12.4 m and put the whole site back in the old rooms.
+- **Decided with the owner:** the space round a work depends on its size (half its longest side on either side, 35 to
+  90 cm); works that no longer fit go on in a new room right after the full one. Three room sizes, each room choosing
+  its own, come next.
+- **How:** `src/gallery/plan.js`. The usual hanging (3 on the far wall, 2 by the door, the rest on the sides) is kept
+  while it fits; otherwise the works are spread by free wall, in order. At most 20 works a room, for the graphics card.
+- A room that goes on has the id `<room>--2` and the title "Title (2)". `REBAKE` covers it too, as a bake of its own.
+- Only a single work too wide for any wall (over about 7 m) still brings the old rooms back. This replaces the
+  "larger room" case described under v4.
 
 ## Open items from earlier versions
 

@@ -93,8 +93,11 @@ content/
 - A folder that directly holds an image is a work; a folder of work folders is a room (its title can
   be set in `room.txt`). Loose works in `gallery/` form the first room; each room folder is a room
   after it, in folder order. In each room: 3 works on the far wall, 2 on the door wall (one each side
-  of the door), the rest shared between the side walls; every room is the same size, large enough for
-  the fullest one.
+  of the door), the rest shared between the side walls. If that is too tight, the works are spread by the
+  wall there is, still in order.
+- Each work keeps bare wall on either side: half its longest side, at least 35 cm and at most 90 cm. A room
+  holds about 14 works of 60 × 45 cm, or 8 of 100 × 75 cm; works that no longer fit go on in a new room right
+  after it (`src/gallery/plan.js`).
 - Folders starting with `_` (for example `_TEMPLATE - copy me`) are ignored.
 - Recommended image size: 3000–4000 px on the long side. `npm run content` warns about smaller files.
 - Encoded images are cached in `node_modules/.cache/gallery-media` by content, so a build only encodes
@@ -117,7 +120,7 @@ top of the Portfolio folder); only `REBAKE` is read from it.
 shadows are always drawn live. When the room is settled, set `REBAKE: true` and redeploy. GitHub
 (`.github/workflows/bake.yml`) looks at the site from time to time, bakes, checks the result and publishes it by itself:
 - the light that the lit works throw back onto the walls and floor of that room;
-- larger rooms for the whole gallery, if a work no longer fits (until then the site shows its older, simpler rooms).
+- larger rooms for the whole gallery, if a single work is too wide for any wall (until then the site shows its older, simpler rooms).
 
 If you change the room again while it says `true`, it is shown without its bounced light until it has been baked
 again. The look is scheduled every half hour, but GitHub often skips it for hours. To start at once, when the deploy is
@@ -156,6 +159,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (Vercel OIDC → Google Workload Identity Federation → service account), when set up |
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
 | `src/gallery/scene.js` | Rooms (snake layout) and entrance, walls, ceiling and track lights, floor points, routed camera walk through doorways, thank-you wall, lazy image loading |
+| `src/gallery/plan.js` | Room sizes, space round each work, sharing works out over the walls, overflow into a new room |
 | `src/gallery/baked.js`, `lightmap.js` | The baked rooms and hall: loading, building, reflections |
 | `src/gallery/museum-light.js` | Light on walls, works and floor: lightmaps, live spotlights, frame shadows |
 | `src/gallery/frames3d.js`, `frame-profiles.json` | Moulded and carved frames |
