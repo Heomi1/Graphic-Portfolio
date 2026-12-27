@@ -545,15 +545,13 @@ export class Gallery {
       wall.group.add(m);
       this.doorways.push(m);
     }
-    // the signs lead the same ways when clicked
+    // the signs lead to the next room when clicked, as its doorway does
     for (const sp of this.spaces) {
-      const signs = addSigns(sp, this.lang);
+      const signs = addSigns(sp, this.lang), next = this.spaces[sp.index + 1];
       for (const s of signs.lit) this.baked?.furnish(sp, s);
       this.texts.push(signs);
-      for (const { pane, to } of signs.panes) {
-        const other = this.spaces[sp.index + to] ?? null; // null: the entrance
-        const { door } = spots.find((s) => s.door && s.spaces.includes(sp) && s.spaces.includes(other));
-        Object.assign(pane.userData, { spaces: [sp], door });
+      for (const pane of signs.panes) {
+        Object.assign(pane.userData, { spaces: [sp], door: spots.find((s) => s.door && s.spaces[0] === sp && s.spaces[1] === next).door });
         this.doorways.push(pane);
       }
     }

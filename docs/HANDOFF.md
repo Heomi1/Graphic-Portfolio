@@ -239,10 +239,10 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
 
 - **Decided with the owner:** framed signs on stands, as in museums, because it was hard to tell where each room is and
   whether a door leads on or back. A dark wall panel with lists of works was modelled too and not chosen.
-- **What they say:** "Next room" or "Previous room" ("Entrance" in room 1), the room's number (counted along the walk,
-  overflow rooms included) and an arrow. One stands by the far wall, which the visitor faces on coming in and from
-  where no side door is in view; one stands beside each doorway. The last room has no "next".
-- **Clicking** a line of a sign from the middle of the room walks to that room, as its doorway does.
+- **What they say:** "Next room", its number (counted along the walk, overflow rooms included) and an arrow. One stands by
+  the far wall, which the visitor faces on coming in and from where no side door is in view; one beside the door on.
+  The owner had signs to the previous room taken away: a door without a sign leads back. The last room has none.
+- **Clicking** a sign from the middle of the room walks to the next room, as its doorway does.
 - **How:** `src/gallery/signs.js`; `planSigns` picks places where a sign hides no work or label, seen from the middle of
   the room or from the work. They are live, not baked, so nothing needs a bake; each has a lamp of its own
   (`BakedRooms.furnish`).
