@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { work } from './workshop.js';
+import { addBarriers } from './barriers.js';
+import { steel } from './barrier-model.js';
 import { FrameMaker, prepareGilding, pictureRelief, weaveFor, STANDOFF } from './frames3d.js';
 import { SPOT_CD, WASHERS, framingSpot, lightRoom, lightWork, setWallUV, trackLamps, wallShadow, wallUV, washersFor, whiteBalance } from './museum-light.js';
 
@@ -228,6 +230,9 @@ export class BakedRooms {
     for (const { s, c, n, spot } of noted) {
       for (const mesh of s.meshes) this.addFlat(room, mesh, { normal: n, washers: washers(n, c), spots: [spot], room: box });
     }
+
+    const barriers = addBarriers(space.group, works, { y: H - 0.215, z: this.trackOff }, lightRoom(steel(), { ...room.light, reflect: true }));
+    if (barriers) room.mirrors.push(barriers.material);
 
     for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
       for (const { pos, aim } of washersFor(new THREE.Vector3(x, 0, z), S, H, this.trackOff)) lamps.push({ pos, aim, radius: 0.06, length: 0.13 });

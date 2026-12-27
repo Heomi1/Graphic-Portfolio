@@ -272,6 +272,16 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
   the works, are in these bakes. Rooms above 14 m also need a floor image. The workflow no longer makes rooms larger.
 - Only a single work too wide for any wall of a 14 m room still brings the old rooms back.
 
+## v5: barriers in front of works
+
+- **Chosen by the owner** from three 3D models: a free-standing line of thin brushed-steel posts with a fine cord, 45 cm
+  tall, 50 cm from the wall. No platform and nothing fixed to the wall.
+- Off unless the artist asks for one (owner's choice): `barrier: yes` in a work's info doc, whatever its size
+  (`src/gallery/barriers.js`; the model is `barrier-model.js`). It is a little wider than the frame, with a post every
+  1.5 m at most.
+- Clicks pass through, and close-up views look over it. It is two meshes a room without textures, and no part of a bake:
+  adding one needs no `REBAKE`.
+
 ## Open items from earlier versions
 
 - A proper interface for managing the gallery (owner's plan for a later version), instead of

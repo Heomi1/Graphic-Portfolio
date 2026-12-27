@@ -147,6 +147,7 @@ async function buildWork(dir, roomSlug) {
     matCm: info.mat_cm ? parseFloat(info.mat_cm) || 0 : null,
     wall: wall.colour,
     side: wall.side,
+    barrier: yes(info.barrier),
     image,
   };
 }
