@@ -5,7 +5,7 @@ import { addBarriers } from './barriers.js';
 import { buildFrame } from './frames.js';
 import { frameWidth } from './craft.js';
 import { CORNER, DOOR_W, LABEL_GAP, SIGN_W, WALL_T, doorsOf, planGallery, spaceEvenly } from './plan.js';
-import { addSigns } from './signs.js';
+import { addSign } from './signs.js';
 import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
@@ -550,13 +550,12 @@ export class Gallery {
     }
     // the signs lead to the next room when clicked, as its doorway does
     for (const sp of this.spaces) {
-      const signs = addSigns(sp, this.lang), next = this.spaces[sp.index + 1];
-      for (const s of signs.lit) this.baked?.furnish(sp, s);
-      this.texts.push(signs);
-      for (const pane of signs.panes) {
-        Object.assign(pane.userData, { spaces: [sp], door: spots.find((s) => s.door && s.spaces[0] === sp && s.spaces[1] === next).door });
-        this.doorways.push(pane);
-      }
+      const sign = addSign(sp, this.lang), next = this.spaces[sp.index + 1];
+      if (!sign) continue;
+      this.baked?.furnish(sp, sign.lit);
+      this.texts.push(sign);
+      Object.assign(sign.pane.userData, { spaces: [sp], door: spots.find((s) => s.door && s.spaces[0] === sp && s.spaces[1] === next).door });
+      this.doorways.push(sign.pane);
     }
     for (const { p, work, spaces, door } of spots) {
       const m = new THREE.Mesh(
