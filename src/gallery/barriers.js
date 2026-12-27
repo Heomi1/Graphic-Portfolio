@@ -1,13 +1,13 @@
-// The low barriers in front of the large works. All of a room's barriers are two meshes, the steel and the shadows on the floor, without any texture of their own.
+// The low barriers in front of the works whose info doc asks for one (`barrier: yes`). All of a room's barriers are two meshes, the steel and the shadows on the floor, without any texture of their own.
 // Clicks pass through them: they are neither among the things that can be clicked nor among the walls that stop a click.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BASE_R, CORD_Y, OUT, POST_H, barrierModel, postsAt, steel } from './barrier-model.js';
 
-const LARGE_CM = 100; // works at least this wide, without their frame, get a barrier
-const BESIDE = 0.12;  // the end posts stand this far outside the frame, short of the label
+const BESIDE = 0.12; // the end posts stand this far outside the frame, short of the label…
+const NARROWEST = 1; // …but a small work's barrier is this wide
 
-const widthFor = ({ frame }) => frame.outerW + 2 * BESIDE;
+const widthFor = ({ frame }) => Math.max(frame.outerW + 2 * BESIDE, NARROWEST);
 
 // a soft dark patch on the floor along the line from a to b (x, z), fading out over r on every side
 function patch(a, b, r, dark) {
@@ -55,7 +55,7 @@ function shadows(w, lamp) {
  * the works' spotlights hang, or null for a room whose lamps throw real shadows. Returns the steel, or null if no work has a barrier.
  */
 export function addBarriers(group, works, lamp, material = steel()) {
-  const mine = works.filter((w) => w.data.sizeCm.w >= LARGE_CM);
+  const mine = works.filter((w) => w.data.barrier);
   if (!mine.length) return null;
   const put = (make, m) => {
     const mesh = new THREE.Mesh(mergeGeometries(mine.map((w) => make(w).translate(w.px, 0, 0).applyMatrix4(w.wall.group.matrix))), m);

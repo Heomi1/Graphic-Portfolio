@@ -134,8 +134,7 @@ title_uk: Перша картина
 year: 2026
 medium_en: Watercolour on paper
 medium_uk: Акварель на папері
-size_cm: 50 x 35          real size: works hang at true scale relative to each other; one at least 100 cm
-                          wide gets a low barrier in front of it
+size_cm: 50 x 35          real size: works hang at true scale relative to each other
 frame: gilded-classic     gilded-classic (default), gilded-ornate, oak-thin, oak-wide,
                           black-thin, white-gallery, none (oak-thin, black-thin and
                           white-gallery come with a 7 cm white mat)
@@ -145,6 +144,7 @@ wall: front               optional: the wall it hangs on, as seen on entering th
                           A colour here paints the wall panel behind the work (e.g. the soft accents #E9E5EE
                           and #F6F4F8); both can be given: wall: left #E9E5EE. The colours of two works side
                           by side meet halfway between them.
+barrier: yes              optional: a low steel barrier in front of the work; none unless this says yes
 mat_cm: 6                 optional passe-partout width (overrides the frame's default; 0 for none)
 description_en: …
 description_uk: …
@@ -162,7 +162,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 |---|---|
 | `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (Vercel OIDC → Google Workload Identity Federation → service account), when set up |
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
-| `src/gallery/barrier-model.js`, `barriers.js` | The low steel barrier's 3D model, and placing it in front of works at least 1 m wide |
+| `src/gallery/barrier-model.js`, `barriers.js` | The low steel barrier's 3D model, and placing it in front of the works that ask for one |
 | `src/gallery/scene.js` | Rooms (snake layout) and entrance, walls, ceiling and track lights, floor points, routed camera walk through doorways, thank-you wall, lazy image loading |
 | `src/gallery/plan.js` | Room sizes, space round each work, sharing works out over the walls, overflow into a new room |
 | `src/gallery/baked.js`, `lightmap.js` | The baked rooms and hall: loading, building, reflections |

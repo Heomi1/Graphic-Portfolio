@@ -263,9 +263,9 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
 
 - **Chosen by the owner** from three 3D models: a free-standing line of thin brushed-steel posts with a fine cord, 45 cm
   tall, 50 cm from the wall. No platform and nothing fixed to the wall.
-- Only large works get one, by themselves (owner's choice): those at least 100 cm wide without their frame (`LARGE_CM` in
-  `src/gallery/barriers.js`; the model is `barrier-model.js`). It is a little wider than the frame, with a post every
-  1.5 m at most.
+- Off unless the artist asks for one (owner's choice): `barrier: yes` in a work's info doc, whatever its size
+  (`src/gallery/barriers.js`; the model is `barrier-model.js`). It is a little wider than the frame, 1 m at least, with
+  a post every 1.5 m at most.
 - Clicks pass through, and close-up views look over it. It is two meshes a room without textures, and no part of a bake:
   adding one needs no `REBAKE`.
 
