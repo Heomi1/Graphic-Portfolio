@@ -1,5 +1,5 @@
 // The direction signs: framed signs on stands, modelled in code, that show the way to the next room. Every room but the
-// last has one, by the far wall, which the visitor faces on coming in. Lengths in metres.
+// last has one: by the far wall, which the visitor faces on coming in, or beside the door on, in turn. Lengths in metres.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR_W } from './plan.js';
@@ -143,17 +143,20 @@ const range = (from, to, step) => Array.from({ length: Math.max(1, Math.floor((t
  */
 export function planSign({ index, S, exitWall, last, walls }) {
   if (last) return null;
-  const number = index + 2;
+  const number = index + 2, spots = [];
+  // beside the door on: to the right of it if nothing hangs there
+  const near = DOOR_W / 2 + 0.07 + 0.08 + W / 2, beside = range(near, near + 0.4, 0.05);
+  const d = clearest([...beside, ...beside.map((p) => -p)], S, hung(walls[exitWall]));
+  spots.push({ wall: exitWall, ...d, turn: 0, number, arrow: d.x > 0 ? 'left' : 'right' });
   // by the far wall, towards the door's side
   if (exitWall !== MAIN_WALL) {
     const side = exitWall === 0 ? -1 : 1, most = (S / 2 - OUT) * IN_VIEW - W / 2, places = range(0, most, 0.05).reverse();
-    const { x, hides } = clearest([...places.map((p) => p * side), ...places.map((p) => -p * side)], S, hung(walls[MAIN_WALL]));
-    if (!hides) return { wall: MAIN_WALL, x, turn: -Math.atan(x / (S / 2 - OUT)) * 0.6, number, arrow: side < 0 ? 'left' : 'right' };
+    const f = clearest([...places.map((p) => p * side), ...places.map((p) => -p * side)], S, hung(walls[MAIN_WALL]));
+    spots.push({ wall: MAIN_WALL, ...f, turn: -Math.atan(f.x / (S / 2 - OUT)) * 0.6, number, arrow: side < 0 ? 'left' : 'right' });
   }
-  // no room there: beside the door on, to the right of it if nothing hangs there
-  const near = DOOR_W / 2 + 0.07 + 0.08 + W / 2, beside = range(near, near + 0.4, 0.05);
-  const { x } = clearest([...beside, ...beside.map((p) => -p)], S, hung(walls[exitWall]));
-  return { wall: exitWall, x, turn: 0, number, arrow: x > 0 ? 'left' : 'right' };
+  // rooms 1, 3, 5 … have it by the far wall, the others at the door, unless it would hide a work there and not in the other place
+  if (index % 2 === 0) spots.reverse();
+  return spots.find((s) => !s.hides) ?? spots[0];
 }
 
 /**
