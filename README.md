@@ -173,6 +173,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `scripts/bake/`, `.github/workflows/bake.yml` | The automatic bake for `REBAKE: true` |
 | `assets/baked/`, `assets/surfaces/` | Finished bakes and surface scans |
 | `src/gallery/frames.js` | Frame models (code names used in `info.txt`) |
+| `src/gallery/signs.js` | Direction signs on stands: the model, where they stand |
 | `src/gallery/text.js` | Museum labels and wall lettering |
 | `src/gallery/textures.js` | Procedural plaster, herringbone parquet, wood, light pools and floor-point textures |
 | `src/intro.js` | Opening scene: glass card on a dark background; the first scroll / swipe / click opens the gallery |

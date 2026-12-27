@@ -246,6 +246,17 @@ export class BakedRooms {
     return room.walls;
   }
 
+  /** lights something standing in a built room, z out from a wall, with a lamp of its own on the track. materials: its own too */
+  furnish(space, { materials, wall, x, y, z, size }) {
+    const room = this.rooms.find((r) => r.space === space);
+    const spot = framingSpot(wall.toWorld(x, this.roomH - 0.215, this.trackOff), wall.toWorld(x, y, z), size);
+    for (const m of materials) {
+      lightRoom(m, { spots: [spot], room: room.light.room, reflect: true });
+      m.envMap = this.blank;
+      room.mirrors.push(m);
+    }
+  }
+
   // a baked shell with the site's own surfaces on it
   dress(shell, room) {
     const model = shell.scene.clone(true), byName = new Map();
