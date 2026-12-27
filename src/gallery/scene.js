@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlaster, makeHerringbone, makeSoftShadow, makeLightPool, makeMarker } from './textures.js';
+import { addBarriers } from './barriers.js';
 import { buildFrame } from './frames.js';
 import { frameWidth } from './craft.js';
 import { CORNER, DOOR_W, LABEL_GAP, SIGN_W, WALL_T, doorsOf, planGallery, spaceEvenly } from './plan.js';
@@ -440,6 +441,8 @@ export class Gallery {
         this.occluders.push(this.baked.build(space, doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps, this.bakeKey(space)));
       }
     } else for (const space of this.spaces) {
+      const barriers = addBarriers(space.group, this.works.filter((w) => w.space === space), null);
+      if (barriers) barriers.castShadow = true;
       const entrance = space.index === 0;
       for (const wall of space.walls) {
         const L = wall.length;
