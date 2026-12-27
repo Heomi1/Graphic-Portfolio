@@ -92,9 +92,12 @@ content/
 - The number at the start of a folder name sets the order on the wall.
 - A folder that directly holds an image is a work; a folder of work folders is a room (its title can
   be set in `room.txt`). Loose works in `gallery/` form the first room; each room folder is a room
-  after it, in folder order. In each room: 3 works on the far wall, 2 on the door wall (one each side
-  of the door), the rest shared between the side walls; every room is the same size, large enough for
-  the fullest one.
+  after it, in folder order. `wall:` in a work's info chooses its wall. The others are placed by themselves:
+  at most 3 on a wall and one each side of a door, the far wall first, none beside the thank-you note.
+- Works are spaced evenly along their wall: the same gap before, between and after them. Each needs bare wall on
+  either side: half its longest side, at least 35 cm and at most 90 cm. Works that no longer fit go on in a new
+  room right after the full one (`src/gallery/plan.js`): after 10 works in most rooms, 8 in the last, sooner if
+  they are large.
 - Folders starting with `_` (for example `_TEMPLATE - copy me`) are ignored.
 - Recommended image size: 3000–4000 px on the long side. `npm run content` warns about smaller files.
 - Encoded images are cached in `node_modules/.cache/gallery-media` by content, so a build only encodes
@@ -117,7 +120,7 @@ top of the Portfolio folder); only `REBAKE` is read from it.
 shadows are always drawn live. When the room is settled, set `REBAKE: true` and redeploy. GitHub
 (`.github/workflows/bake.yml`) looks at the site from time to time, bakes, checks the result and publishes it by itself:
 - the light that the lit works throw back onto the walls and floor of that room;
-- larger rooms for the whole gallery, if a work no longer fits (until then the site shows its older, simpler rooms).
+- larger rooms for the whole gallery, if a single work is too wide for any wall (until then the site shows its older, simpler rooms).
 
 If you change the room again while it says `true`, it is shown without its bounced light until it has been baked
 again. The look is scheduled every half hour, but GitHub often skips it for hours. To start at once, when the deploy is
@@ -136,8 +139,12 @@ size_cm: 50 x 35          real size: works hang at true scale relative to each o
 frame: gilded-classic     gilded-classic (default), gilded-ornate, oak-thin, oak-wide,
                           black-thin, white-gallery, none (oak-thin, black-thin and
                           white-gallery come with a 7 cm white mat)
-wall: #2f4a42             optional colour for the wall panel behind this work
-                          (e.g. the soft accents #E9E5EE and #F6F4F8)
+wall: front               optional: the wall it hangs on, as seen on entering the room: front, right, back or
+                          left, or 1, 2, 3, 4. Works on one wall hang left to right in folder order. If the
+                          wall is full, the work goes to another one.
+                          A colour here paints the wall panel behind the work (e.g. the soft accents #E9E5EE
+                          and #F6F4F8); both can be given: wall: left #E9E5EE. The colours of two works side
+                          by side meet halfway between them.
 mat_cm: 6                 optional passe-partout width (overrides the frame's default; 0 for none)
 description_en: …
 description_uk: …
@@ -156,6 +163,7 @@ The **Frame samples (demo)** room uses crops of the first picture to show the fr
 | `scripts/sync-drive.mjs` | Fetches the Drive Portfolio folder into `.drive-content/` (Vercel OIDC → Google Workload Identity Federation → service account), when set up |
 | `scripts/build-content.mjs` | Reads `content/`, writes web images to `public/media/` and `src/generated/gallery.json` |
 | `src/gallery/scene.js` | Rooms (snake layout) and entrance, walls, ceiling and track lights, floor points, routed camera walk through doorways, thank-you wall, lazy image loading |
+| `src/gallery/plan.js` | Room sizes, space round each work, sharing works out over the walls, overflow into a new room |
 | `src/gallery/baked.js`, `lightmap.js` | The baked rooms and hall: loading, building, reflections |
 | `src/gallery/museum-light.js` | Light on walls, works and floor: lightmaps, live spotlights, frame shadows |
 | `src/gallery/frames3d.js`, `frame-profiles.json` | Moulded and carved frames |

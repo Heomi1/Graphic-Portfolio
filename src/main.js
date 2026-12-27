@@ -11,6 +11,7 @@ import { STRINGS, initialLang } from './i18n.js';
 import { GallerySound } from './audio.js';
 import { bindInput } from './input.js';
 import { Intro } from './intro.js';
+import { sourceId } from './gallery/plan.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -144,10 +145,9 @@ function stopId(stop) {
 }
 
 function renderProgress(stop, i) {
-  const workIdx = allWorks.findIndex((w) => stop.type === 'work' && w.id === stop.work.data.id);
   const room = stop.type === 'work' ? stop.work.room : null;
   $('#place').innerHTML = stop.type === 'work'
-    ? `${room?.title ? `<span class="room">${esc(room.title[lang])}</span>` : ''}<span class="title">${esc(stop.work.data.title[lang])}${stop.work.data.year ? `, ${esc(stop.work.data.year)}` : ''}</span><span class="count">${workIdx + 1} / ${allWorks.length}</span>`
+    ? `${room?.title ? `<span class="room">${esc(room.title[lang])}</span>` : ''}<span class="title">${esc(stop.work.data.title[lang])}${stop.work.data.year ? `, ${esc(stop.work.data.year)}` : ''}</span><span class="count">${stop.work.order + 1} / ${gallery.works.length}</span>`
     : stop.type === 'overview'
       ? `${stop.space.room.title ? `<span class="room">${esc(stop.space.room.title[lang])}</span>` : ''}<span class="count">${esc(t('roomView'))}</span>`
       : `<span class="count">${esc(stopName(stop))}</span>`;
@@ -284,7 +284,7 @@ function setLoading(share) {
 async function loadRooms() {
   setLoading(0);
   const [{ loadBaked, BakedRooms }, { default: list }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json')]);
-  const assets = await loadBaked(list, { frames: allWorks.map((w) => w.frame), rebaked: data.rooms.filter((r) => r.rebake).map((r) => r.id), onProgress: (n, of) => setLoading(n / of) });
+  const assets = await loadBaked(list, { frames: allWorks.map((w) => w.frame), rebaked: Object.keys(list.bounces).filter((id) => data.rooms.some((r) => r.rebake && r.id === sourceId(id))), onProgress: (n, of) => setLoading(n / of) });
   return (o) => new BakedRooms(assets, o);
 }
 async function bakedGallery(Gallery, options, rooms) {
