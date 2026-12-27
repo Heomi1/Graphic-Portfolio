@@ -4,10 +4,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BASE_R, CORD_Y, OUT, POST_H, barrierModel, postsAt, steel } from './barrier-model.js';
 
-const BESIDE = 0.12; // the end posts stand this far outside the frame, short of the label…
-const NARROWEST = 1; // …but a small work's barrier is this wide
+const BESIDE = 0.12; // the end posts stand this far outside the frame, short of the label and clear of a direction sign
 
-const widthFor = ({ frame }) => Math.max(frame.outerW + 2 * BESIDE, NARROWEST);
+const widthFor = ({ frame }) => frame.outerW + 2 * BESIDE;
 
 // a soft dark patch on the floor along the line from a to b (x, z), fading out over r on every side
 function patch(a, b, r, dark) {
