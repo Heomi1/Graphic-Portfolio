@@ -4,6 +4,7 @@ import { makePlaster, makeHerringbone, makeSoftShadow, makeLightPool, makeMarker
 import { buildFrame } from './frames.js';
 import { frameWidth } from './craft.js';
 import { CORNER, DOOR_W, LABEL_GAP, SIGN_W, WALL_T, doorsOf, planGallery, spaceEvenly } from './plan.js';
+import { addSigns } from './signs.js';
 import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
@@ -83,7 +84,7 @@ export class Gallery {
     this.stops = [];       // anchors expanded for the current screen shape
     this.exhibits = [];    // things that get a spotlight
     this.markers = [];     // floor points
-    this.doorways = [];    // invisible click targets filling the doorways
+    this.doorways = [];    // invisible click targets filling the doorways, and on the signs
     this.texts = [];       // redrawn on language change
     this.index = 0;
     this.region = -1;      // the room the visitor is in (see regionOf)
@@ -543,6 +544,18 @@ export class Gallery {
       Object.assign(m.userData, { spaces: s.spaces, door: s.door });
       wall.group.add(m);
       this.doorways.push(m);
+    }
+    // the signs lead the same ways when clicked
+    for (const sp of this.spaces) {
+      const signs = addSigns(sp, this.lang);
+      for (const s of signs.lit) this.baked?.furnish(sp, s);
+      this.texts.push(signs);
+      for (const { pane, to } of signs.panes) {
+        const other = this.spaces[sp.index + to] ?? null; // null: the entrance
+        const { door } = spots.find((s) => s.door && s.spaces.includes(sp) && s.spaces.includes(other));
+        Object.assign(pane.userData, { spaces: [sp], door });
+        this.doorways.push(pane);
+      }
     }
     for (const { p, work, spaces, door } of spots) {
       const m = new THREE.Mesh(

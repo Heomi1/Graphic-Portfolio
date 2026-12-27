@@ -259,6 +259,19 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
   the works, are in these bakes. Rooms above 14 m also need a floor image. The workflow no longer makes rooms larger.
 - Only a single work too wide for any wall of a 14 m room still brings the old rooms back.
 
+## v5: direction signs
+
+- **Decided with the owner:** framed signs on stands, as in museums, because it was hard to tell where each room is and
+  whether a door leads on or back. A dark wall panel with lists of works was modelled too and not chosen.
+- **What they say:** "Next room" or "Previous room" ("Entrance" in room 1), the room's number (counted along the walk,
+  overflow rooms included) and an arrow. One stands by the far wall, which the visitor faces on coming in and from
+  where no side door is in view; one stands beside each doorway. The last room has no "next".
+- **Clicking** a line of a sign from the middle of the room walks to that room, as its doorway does.
+- **How:** `src/gallery/signs.js`; `planSigns` picks places where a sign hides no work or label, seen from the middle of
+  the room or from the work. They are live, not baked, so nothing needs a bake; each has a lamp of its own
+  (`BakedRooms.furnish`).
+- On phones the far wall's sign comes into view after one turn: the first view shows only the middle of the wall.
+
 ## Open items from earlier versions
 
 - A proper interface for managing the gallery (owner's plan for a later version), instead of
