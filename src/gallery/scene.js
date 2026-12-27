@@ -330,9 +330,11 @@ export class Gallery {
       // works, evenly spaced along their stretch of wall, placed in walking order
       for (const part of p.parts) {
         const { x, gap } = spaceEvenly(part);
-        const placed = part.items.map((it, i) => ({ it, x0: x[i], gap }));
+        // a coloured panel reaches as far as its work's own space, or halfway to a coloured neighbour, where the two meet
+        const reach = (it, next) => (next?.work.wall ? gap / 2 : Math.min((it.bayW - it.contentW) / 2, gap / 2));
+        const placed = part.items.map((it, i, all) => ({ it, x0: x[i], panel: [reach(it, all[i - 1]), reach(it, all[i + 1])] }));
         if (p.exitWall === 0) placed.reverse();
-        for (const { it, x0 } of placed) this.placeWork(it, p.room, space.walls[part.wall], x0, gap);
+        for (const { it, x0, panel } of placed) this.placeWork(it, p.room, space.walls[part.wall], x0, panel);
       }
       if (p.moved) console.warn(`${p.moved} work(s) in "${p.room.id}" found no room on the wall chosen for them.`);
     }
@@ -362,10 +364,10 @@ export class Gallery {
     return { work, frame, label, contentW, bayW, side: work.side ?? null };
   }
 
-  // x0: the left edge of the work and its label; gap: the bare wall on either side
-  placeWork(it, room, wall, x0, gap) {
+  // x0: the left edge of the work and its label; padL, padR: how far a coloured panel reaches beyond them
+  placeWork(it, room, wall, x0, [padL, padR]) {
     const { work, frame, label, contentW, bayW } = it;
-    const cx = x0 + contentW / 2, panelW = Math.min(bayW, contentW + gap); // panels never overlap
+    const cx = x0 + contentW / 2, panelW = padL + contentW + padR, panelX = cx + (padR - padL) / 2;
     const cy = Math.max(HANG_Y, frame.outerH / 2 + 0.55);
     const px = x0 + frame.outerW / 2;
 
@@ -375,9 +377,9 @@ export class Gallery {
     if (!this.baked) this.addContactShadow(wall, px, cy, frame.outerW, frame.outerH);
 
     if (work.wall && !this.baked) {
-      // a work can ask for its own wall colour: a painted panel the width of its bay
+      // a work can ask for its own wall colour: a painted panel behind it
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(panelW, ROOM_H), this.wallMaterial(work.wall));
-      panel.position.set(cx, ROOM_H / 2, 0.0005);
+      panel.position.set(panelX, ROOM_H / 2, 0.0005);
       panel.receiveShadow = true;
       this.decal(wall, panel, 0);
     }
@@ -396,7 +398,7 @@ export class Gallery {
       data: work, room, frame, label, px, cy, wall, space: wall.space,
       cx, contentW,
       loaded: 'none',
-      panel: work.wall ? { x: cx, width: panelW, colour: work.wall } : null,
+      panel: work.wall ? { x: panelX, width: panelW, colour: work.wall } : null,
     };
     entry.order = this.works.length;
     this.works.push(entry);

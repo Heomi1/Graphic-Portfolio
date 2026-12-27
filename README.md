@@ -143,7 +143,8 @@ wall: front               optional: the wall it hangs on, as seen on entering th
                           left, or 1, 2, 3, 4. Works on one wall hang left to right in folder order. If the
                           wall is full, the work goes to another one.
                           A colour here paints the wall panel behind the work (e.g. the soft accents #E9E5EE
-                          and #F6F4F8); both can be given: wall: left #E9E5EE
+                          and #F6F4F8); both can be given: wall: left #E9E5EE. The colours of two works side
+                          by side meet halfway between them.
 mat_cm: 6                 optional passe-partout width (overrides the frame's default; 0 for none)
 description_en: …
 description_uk: …

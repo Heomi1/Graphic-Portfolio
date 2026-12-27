@@ -371,7 +371,7 @@ export class BakedRooms {
     }
   }
 
-  // a work can ask for its own wall colour: a painted panel the width of its bay
+  // a work can ask for its own wall colour: a painted panel behind it
   addPanel(room, w, toUV) {
     const { x, width, colour } = w.panel;
     const geo = new THREE.PlaneGeometry(width, this.roomH);

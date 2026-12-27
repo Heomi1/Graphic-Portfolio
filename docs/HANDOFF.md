@@ -246,7 +246,7 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
   90 cm); works that no longer fit go on in a new room right after the full one. The artist can choose a work's wall
   (`wall: front / right / back / left`, or 1 to 4); exact positions can't be set yet, so works are spaced evenly along
   their wall, like CSS `space-evenly`. Works without a wall hang at most 3 to a wall and one each side of a door, so
-  that small works don't crowd it. Three room sizes, each room choosing its own, come next.
+  that small works don't crowd it. The panels of coloured neighbours meet halfway between them. Three room sizes, each room choosing its own, come next.
 - **How:** `src/gallery/plan.js`. A chosen wall takes as many works as fit; one that doesn't fit hangs elsewhere in the
   room (a warning in the browser's console says so). At most 20 works a room, for the graphics card.
 - A room that goes on has the id `<room>--2` and the title "Title (2)". `REBAKE` covers it too, as a bake of its own.
