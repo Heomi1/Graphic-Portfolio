@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { work } from './workshop.js';
 import { FrameMaker, prepareGilding, pictureRelief, weaveFor, STANDOFF } from './frames3d.js';
-import { SPOT_CD, framingSpot, lightRoom, lightWork, setWallUV, trackLamps, wallShadow, wallUV, washersFor, whiteBalance } from './museum-light.js';
+import { SPOT_CD, WASHERS, framingSpot, lightRoom, lightWork, setWallUV, trackLamps, wallShadow, wallUV, washersFor, whiteBalance } from './museum-light.js';
 
 const LMI = Math.PI;           // three divides diffuse light by π; Cycles' bake does not
 const PLASTER_MEAN = 0.5;      // average of the plaster scan's light and dark
@@ -19,9 +19,9 @@ const HALL_LAMPS = { out: 2.6, y: 5.75, face: { cd: 73, core: 7.5 }, name: { cd:
 /** thrown when the works no longer fit the baked rooms: the site then shows the old rooms until a new bake */
 export class BakeMismatch extends Error {}
 
-/** loads everything the baked rooms need; frames: the names of the frames in use; 
+/** loads everything the baked rooms need; rooms: { doors, S } of each room, so that only the sizes in use are loaded; frames: the names of the frames in use; 
  * rebaked: the ids of the rooms whose own bounced light is wanted (REBAKE); onProgress(done, total) */
-export async function loadBaked(list, { frames = [], rebaked = [], anisotropy = 8, onProgress } = {}) {
+export async function loadBaked(list, { rooms = [], frames = [], rebaked = [], anisotropy = 8, onProgress } = {}) {
   let done = 0, total = 0;
   const step = async (p) => { total++; const r = await p; onProgress?.(++done, total); return r; };
   const image = async (url, srgb, metres) => {
@@ -32,6 +32,10 @@ export async function loadBaked(list, { frames = [], rebaked = [], anisotropy = 
     return t;
   };
   if (!list.hall) throw new BakeMismatch('no bake for the entrance hall');
+  const used = [...new Set(rooms.map((r) => findShell(list.shells, r.doors, r.S).shell))];
+  const largest = Math.max(...used.map((s) => s.S)) / 2;
+  const parquet = list.floors.filter((x) => x.half > largest).sort((a, b) => a.half - b.half)[0]; // one floor serves every room
+  if (!parquet) throw new BakeMismatch('no floor large enough');
   const light = async (url) => {
     const { data, width, height } = await step(work('readLightmap', [new URL(url, location.href).href]));
     const lightMap = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -45,7 +49,7 @@ export async function loadBaked(list, { frames = [], rebaked = [], anisotropy = 
   };
   const shell = async (s) => {
     const [gltf, lightMap] = await Promise.all([step(new GLTFLoader().loadAsync(s.shell)), light(s.lightmap)]);
-    return { doors: s.doors, scene: gltf.scene, lightMap };
+    return { doors: s.doors, S: s.S, scene: gltf.scene, lightMap };
   };
   // a room does without its bounced light rather than not be shown
   const bounces = new Map();
@@ -57,14 +61,27 @@ export async function loadBaked(list, { frames = [], rebaked = [], anisotropy = 
   const [hall, stone, plaster, plasterNormal, oakColour, oakNormal, ornMap, ornNormal, ornRough, floor, gilded, , ...shells] = await Promise.all([
     shell(list.hall), image(f.stone_tone, true, 2.4), image(f.plaster_tone, true, 3), image(f.plaster_normal, false, 3), image(f.oak_colour, true), image(f.oak_normal, false),
     image(f.ornament_colour, true), image(f.ornament_normal, false), image(f.ornament_height, false),
-    image(f.floor_colour, true), step(prepareGilding(frames)), Promise.all(rebaked.map(bounce)), ...list.shells.map(shell),
+    image(parquet.colour, true), step(prepareGilding(frames)), Promise.all(rebaked.map(bounce)), ...used.map(shell),
   ]);
   // the parquet: one image over the whole floor, whose UV0 is (x, -z) in metres
-  const h = list.floorHalf;
+  const h = parquet.half;
   floor.repeat.set(1 / (2 * h), -1 / (2 * h));
   floor.offset.set(0.5, (1 + h) / (2 * h));
-  Object.assign(hall, { min: list.hall.min, max: list.hall.max, stoneOut: list.hall.stone });
-  return { S: list.S, shells, bounces, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal, gilded, ornament: { map: ornMap, normalMap: ornNormal, rough: ornRough } }) };
+  Object.assign(hall, { S: list.hall.S, min: list.hall.min, max: list.hall.max, stoneOut: list.hall.stone });
+  return { shells, bounces, hall, stone, plaster, plasterNormal, floor, frames: new FrameMaker({ oakColour, oakNormal, gilded, ornament: { map: ornMap, normalMap: ornNormal, rough: ornRough } }) };
+}
+
+// the shell for a set of doors (0 west, 1 north, 2 east, 3 south) at a size; a room whose doors are the mirror image
+// of a baked one uses that one mirrored: the lamps are placed symmetrically, so its light is right too
+function findShell(shells, doors, S) {
+  const key = (d) => [...d].sort().join();
+  const flip = (d) => d.map((w) => (w === 0 ? 2 : w === 2 ? 0 : w));
+  const sized = shells.filter((s) => Math.abs(s.S - S) < SAME);
+  const straight = sized.find((s) => key(s.doors) === key(doors));
+  if (straight) return { shell: straight, mirror: false };
+  const other = sized.find((s) => key(flip(s.doors)) === key(doors));
+  if (!other) throw new BakeMismatch(`no bake of ${S.toFixed(2)} m for doors ${doors}`);
+  return { shell: other, mirror: true };
 }
 
 export class BakedRooms {
@@ -105,23 +122,8 @@ export class BakedRooms {
     target.dispose();
   }
 
-  /** the rooms' size; every room must fit a baked shell */
-  size(need, doorSets) {
-    if (need > this.S + SAME) throw new BakeMismatch(`the works need rooms of ${need.toFixed(2)} m; the bake is ${this.S} m`);
-    for (const d of doorSets) if (!this.find(d)) throw new BakeMismatch(`no bake for doors ${d}`);
-    return this.S;
-  }
-
-  // the shell for a set of doors (0 west, 1 north, 2 east, 3 south); a room whose doors are the mirror image of a
-  // baked one uses that one mirrored: the lamps are placed symmetrically, so its light is right too
-  find(doors) {
-    const key = (d) => [...d].sort().join();
-    const flip = (d) => d.map((w) => (w === 0 ? 2 : w === 2 ? 0 : w));
-    const straight = this.shells.find((s) => key(s.doors) === key(doors));
-    if (straight) return { shell: straight, mirror: false };
-    const other = this.shells.find((s) => key(flip(s.doors)) === key(doors));
-    return other && { shell: other, mirror: true };
-  }
+  /** throws unless there is a baked shell for such a room */
+  check(doors, S) { findShell(this.shells, doors, S); }
 
   look(name, room) {
     const std = (o) => new THREE.MeshStandardMaterial({ ...o, lightMap: room.lightMap, lightMapIntensity: LMI });
@@ -163,8 +165,8 @@ export class BakedRooms {
    * lampCount: the most spotlights any room has; key: Gallery.bakeKey(). Returns the wall mesh, for clicks to stop at.
    */
   build(space, doors, works, signs, lampCount, key) {
-    const { shell, mirror } = this.find(doors);
-    const centre = space.toWorld(0, 0, 0), S = this.S, H = this.roomH;
+    const { shell, mirror } = findShell(this.shells, doors, space.S);
+    const centre = space.toWorld(0, 0, 0), { S } = space, H = this.roomH;
     const box = {
       min: new THREE.Vector3(-S / 2, 0, -S / 2).add(centre), max: new THREE.Vector3(S / 2, H, S / 2).add(centre),
       capture: new THREE.Vector3(0, CAPTURE_H, 0).add(centre),
@@ -201,9 +203,10 @@ export class BakedRooms {
     space.group.add(room.group);
     room.group.updateWorldMatrix(true, true);
 
-    const washers = (n) => washersFor(n, S, H, this.trackOff, centre);
+    // a wall of a large room has more washers than a work's material reckons with: the nearest matter
+    const washers = (n, c) => washersFor(n, S, H, this.trackOff, centre).sort((a, b) => a.pos.distanceToSquared(c) - b.pos.distanceToSquared(c)).slice(0, WASHERS);
     for (const { w, c, n, spot } of hung) {
-      const g = w.frame.group, light = { normal: n, washers: washers(n), spots: [spot], room: box };
+      const g = w.frame.group, light = { normal: n, washers: washers(n, c), spots: [spot], room: box };
       g.updateMatrixWorld(true);
       const inverse = g.matrixWorld.clone().invert(), toUV = wallUV(room.walls, c, n);
       if (w.panel) this.addPanel(room, w, toUV);
@@ -222,8 +225,8 @@ export class BakedRooms {
       setWallUV(g, toUV, inverse);
       this.addFlat(room, w.label.mesh, light);
     }
-    for (const { s, n, spot } of noted) {
-      for (const mesh of s.meshes) this.addFlat(room, mesh, { normal: n, washers: washers(n), spots: [spot], room: box });
+    for (const { s, c, n, spot } of noted) {
+      for (const mesh of s.meshes) this.addFlat(room, mesh, { normal: n, washers: washers(n, c), spots: [spot], room: box });
     }
 
     for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
@@ -257,7 +260,8 @@ export class BakedRooms {
    * portrait; name: { wall, x, y, meshes, raised }, the lettering. Returns the meshes for clicks to stop at.
    */
   buildHall(first, { face, name, signature }) {
-    const { hall } = this, at = (v) => first.toWorld(...v), n = name.wall.normal.clone().round();
+    // it was baked outside a room of one size: move it to where this one's wall is
+    const { hall } = this, out = (first.S - hall.S) / 2, at = ([x, y, z]) => first.toWorld(x, y, z + out), n = name.wall.normal.clone().round();
     const a = at(hall.min), b = at(hall.max);
     const box = { min: a.clone().min(b), max: a.clone().max(b), capture: at([-2.65, CAPTURE_H, hall.min[2] + 5]) };
     const spot = (x, y, { cd, core }) => {
@@ -275,6 +279,7 @@ export class BakedRooms {
     first.group.matrixWorld.decompose(room.space.group.position, room.space.group.quaternion, room.space.group.scale);
     this.rooms.push(room);
     const model = this.dress(hall, room);
+    model.position.z += out;
     room.group.add(model);
     room.space.group.updateWorldMatrix(true, true);
     room.walls = model;
@@ -421,8 +426,10 @@ export class BakedRooms {
   update(scene, here, still, current) {
     let changed = this.changed;
     this.changed = false;
+    const near = this.rooms.filter((r) => Math.abs(r.space.index - here) <= 1);
     for (const r of this.rooms) {
-      const seen = Math.abs(r.space.index - here) <= 2;
+      // the rooms next door, and the ones after those unless they stand in the way: rooms of different sizes can overlap
+      const seen = near.includes(r) || (Math.abs(r.space.index - here) === 2 && !near.some((o) => overlap(o.light.room, r.light.room)));
       r.space.group.visible = seen;
       if (seen && (!r.env || r.stale)) { this.capture(scene, r); changed = true; break; } // one a frame
     }
@@ -455,4 +462,9 @@ function onTop(material, layer) {
   material.polygonOffset = true;
   material.polygonOffsetFactor = -1;
   material.polygonOffsetUnits = -4 * layer;
+}
+
+// do two rooms (their inside, as boxes) take up the same ground?
+function overlap(a, b) {
+  return ['x', 'z'].every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > 0.01);
 }

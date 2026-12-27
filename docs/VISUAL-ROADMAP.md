@@ -475,8 +475,8 @@ What was built, and where it differs from the plan above:
   coloured panels and plaster. The spotlights and shadows themselves stay live, because they are now sharper than a
   lightmap's 2 cm texels. It adds about 9% to a room's light (more beside lit works), 0.45 MB and one or two minutes
   of baking, on the shared shell's own UVs. The works' colours do not change. `docs/renders/b8-bounce/`.
-- **Outgrown rooms:** a room with `REBAKE: true` also has every shell, the hall and the floor baked at a larger size,
-  rounded up to half a metre. Without it the site keeps showing the old rooms (decided).
+- **Outgrown rooms:** in v4 a `REBAKE` could bake every room larger. Since v5 rooms come in three baked sizes instead
+  (`docs/HANDOFF.md`).
 - **How a bake starts:** works come from Google Drive, whose changes make no push, and Vercel reports no deployments to
   GitHub, so `.github/workflows/bake.yml` looks at the site's `/rebake.json` on a schedule (set to half-hourly; GitHub really
   runs it hours apart, so start it by hand when it matters). `scripts/bake/plan.mjs`

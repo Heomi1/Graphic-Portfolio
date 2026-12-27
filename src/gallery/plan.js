@@ -4,7 +4,10 @@ export const DOOR_W = 1.9;
 export const SIGN_W = 3.4;           // the thank-you note in the last room
 export const CORNER = 0.9;           // bare wall kept free at each corner
 export const DOOR_CLEAR = 0.6;       // bare wall either side of a doorway
-export const ROOM_SIZES = [11.368];  // the sizes the rooms are baked at, smallest first
+export const ROOM_SIZES = [9, 11.368, 14]; // the sizes the rooms are baked at, smallest first
+export const WALL_T = 0.3;           // rooms stand back to back, each with its own wall
+export const LABEL_W = 0.24;
+export const LABEL_GAP = 0.16;       // between a frame and its label
 const MAX_WORKS = 20;                // in one room: every lamp costs the graphics card work on every wall
 const PAD = { share: 0.5, min: 0.35, max: 0.9 };
 
@@ -145,6 +148,51 @@ export function planRooms(rooms, exitOf, sizes = ROOM_SIZES) {
     out.push({ room, items: items.slice(0, here), S, exitWall, last: !queue.length });
   }
   return out;
+}
+
+// ---------- the building ----------
+// Rooms follow the content's room folders in a snake of columns two rooms tall (1 below to 2, right to 3, up to 4,
+// right to 5 …). You always come in through a room's south wall; the exit is the wall facing the next room.
+const cell = (k) => { const col = Math.floor(k / 2), r = k % 2; return { col, row: col % 2 === 0 ? r : 1 - r }; };
+
+// the wall of a room turned by `yaw` that faces world direction (dx, dz)
+function localWall(yaw, dx, dz) {
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const x = Math.round(c * dx - sn * dz), z = Math.round(sn * dx + c * dz);
+  return x < 0 ? 0 : z < 0 ? 1 : x > 0 ? 2 : 3;
+}
+function turn(k) {
+  const c = cell(k), prev = k > 0 ? cell(k - 1) : { col: c.col - 1, row: c.row }, next = cell(k + 1);
+  const yaw = Math.atan2(prev.col - c.col, prev.row - c.row); // the entrance faces the way you came from
+  return { yaw, exitWall: localWall(yaw, next.col - c.col, next.row - c.row) };
+}
+
+/** the walls with a doorway (the last room's exit wall holds the thank-you note) */
+export const doorsOf = ({ exitWall, last }) => (last ? [3] : [exitWall, 3]);
+
+/**
+ * The whole building. rooms: gallery.json's; frameWidth(name, width, mat): a framed work's outer width.
+ * oneSize: every room at least this large, and all alike (the rooms built in code).
+ * Returns the rooms: { room, items, S, exitWall, last, yaw, x, z, parts, doorW, moved }, x and z the room's middle.
+ */
+export function planGallery(rooms, frameWidth, { oneSize = null } = {}) {
+  const items = (room) => room.works.map((work) => {
+    const w = work.sizeCm.w / 100, h = work.sizeCm.h / 100;
+    const contentW = frameWidth(work.frame, w, work.matCm != null ? work.matCm / 100 : null) + LABEL_GAP + LABEL_W;
+    return { work, contentW, bayW: contentW + 2 * padding(w, h), side: work.side ?? null };
+  });
+  const plans = planRooms(rooms.filter((r) => r.works.length).map((room) => ({ room, items: items(room) })), (k) => turn(k).exitWall);
+  if (oneSize !== null) { const S = Math.max(oneSize, ...plans.map((p) => p.S)); for (const p of plans) p.S = S; }
+  let x = 0, z = 0;
+  plans.forEach((p, k) => {
+    if (k) { // the doorways are in the middle of the walls: line them up
+      const a = cell(k - 1), b = cell(k), d = (plans[k - 1].S + p.S) / 2 + 2 * WALL_T;
+      x += (b.col - a.col) * d;
+      z += (b.row - a.row) * d;
+    }
+    Object.assign(p, turn(k), { x, z }, hang(p.items, p.S, p.exitWall, p.last));
+  });
+  return plans;
 }
 
 // the room a full one goes on in. Two dashes: no folder name turns into such an id

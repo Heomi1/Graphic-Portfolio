@@ -11,7 +11,7 @@ import { STRINGS, initialLang } from './i18n.js';
 import { GallerySound } from './audio.js';
 import { bindInput } from './input.js';
 import { Intro } from './intro.js';
-import { sourceId } from './gallery/plan.js';
+import { doorsOf, planGallery, sourceId } from './gallery/plan.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -283,8 +283,9 @@ function setLoading(share) {
 }
 async function loadRooms() {
   setLoading(0);
-  const [{ loadBaked, BakedRooms }, { default: list }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json')]);
-  const assets = await loadBaked(list, { frames: allWorks.map((w) => w.frame), rebaked: Object.keys(list.bounces).filter((id) => data.rooms.some((r) => r.rebake && r.id === sourceId(id))), onProgress: (n, of) => setLoading(n / of) });
+  const [{ loadBaked, BakedRooms }, { default: list }, { frameWidth }] = await Promise.all([import('./gallery/baked.js'), import('./generated/baked.json'), import('./gallery/craft.js')]);
+  const rooms = planGallery(data.rooms, frameWidth).map((p) => ({ doors: doorsOf(p), S: p.S }));
+  const assets = await loadBaked(list, { rooms, frames: allWorks.map((w) => w.frame), rebaked: Object.keys(list.bounces).filter((id) => data.rooms.some((r) => r.rebake && r.id === sourceId(id))), onProgress: (n, of) => setLoading(n / of) });
   return (o) => new BakedRooms(assets, o);
 }
 async function bakedGallery(Gallery, options, rooms) {

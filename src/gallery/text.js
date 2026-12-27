@@ -1,4 +1,5 @@
 // Text drawn onto canvases: museum labels beside each work and "vinyl" lettering on the wall.
+import { LABEL_W } from './plan.js';
 import * as THREE from 'three';
 
 export const SERIF = '"Cormorant Garamond", Georgia, serif';
@@ -26,7 +27,7 @@ const PX_PER_M = 5200; // label canvas resolution: crisp when the camera walks u
  * The card is a thin box (so it catches light and casts a tiny shadow).
  */
 export function createLabel(work, lang) {
-  const widthM = 0.24;
+  const widthM = LABEL_W;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   const W = Math.round(widthM * PX_PER_M);
