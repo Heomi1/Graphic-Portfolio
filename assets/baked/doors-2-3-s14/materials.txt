@@ -1,0 +1,6 @@
+gl_Skirting
+gl_Ceiling
+gl_Cornice
+gl_StoneScan
+gl_PlasterScan
+gl_Floor

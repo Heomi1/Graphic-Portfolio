@@ -95,9 +95,10 @@ content/
   after it, in folder order. `wall:` in a work's info chooses its wall. The others are placed by themselves:
   at most 3 on a wall and one each side of a door, the far wall first, none beside the thank-you note.
 - Works are spaced evenly along their wall: the same gap before, between and after them. Each needs bare wall on
-  either side: half its longest side, at least 35 cm and at most 90 cm. Works that no longer fit go on in a new
-  room right after the full one (`src/gallery/plan.js`): after 10 works in most rooms, 8 in the last, sooner if
-  they are large.
+  either side: half its longest side, at least 35 cm and at most 90 cm.
+- Each room takes the smallest of three sizes its works fit in: 9, 11.37 or 14 m square. Works that no longer fit
+  the largest go on in a new room right after the full one (`src/gallery/plan.js`): after 10 works in most rooms,
+  8 in the last, sooner if they are large.
 - Folders starting with `_` (for example `_TEMPLATE - copy me`) are ignored.
 - Recommended image size: 3000–4000 px on the long side. `npm run content` warns about smaller files.
 - Encoded images are cached in `node_modules/.cache/gallery-media` by content, so a build only encodes
@@ -118,13 +119,11 @@ top of the Portfolio folder); only `REBAKE` is read from it.
 
 **While you are hanging works, leave `REBAKE` out.** Changes show at the next deploy: works, frames, spotlights and
 shadows are always drawn live. When the room is settled, set `REBAKE: true` and redeploy. GitHub
-(`.github/workflows/bake.yml`) looks at the site from time to time, bakes, checks the result and publishes it by itself:
-- the light that the lit works throw back onto the walls and floor of that room;
-- larger rooms for the whole gallery, if a single work is too wide for any wall (until then the site shows its older, simpler rooms).
+(`.github/workflows/bake.yml`) looks at the site from time to time, bakes, checks the result and publishes it by itself. What it bakes is the light that the lit works throw back onto the walls and floor of that room.
 
 If you change the room again while it says `true`, it is shown without its bounced light until it has been baked
 again. The look is scheduled every half hour, but GitHub often skips it for hours. To start at once, when the deploy is
-live: GitHub → Actions → Bake rooms → Run workflow, both boxes empty. GitHub switches the schedule off after 60 days
+live: GitHub → Actions → Bake rooms → Run workflow, with the box empty. GitHub switches the schedule off after 60 days
 without a change in the repository; the same page turns it on again.
 
 ### info.txt

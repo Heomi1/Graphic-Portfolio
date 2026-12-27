@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlaster, makeHerringbone, makeSoftShadow, makeLightPool, makeMarker } from './textures.js';
 import { buildFrame } from './frames.js';
-import { CORNER, DOOR_W, ROOM_SIZES, SIGN_W, hang, padding, planRooms, spaceEvenly } from './plan.js';
+import { frameWidth } from './craft.js';
+import { CORNER, DOOR_W, LABEL_GAP, SIGN_W, WALL_T, doorsOf, planGallery, spaceEvenly } from './plan.js';
 import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
@@ -18,10 +19,8 @@ import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.j
 // clicking a doorway (or its floor point); entering a room puts the visitor in its middle, facing the far wall.
 const ROOM_H = 4.6;
 const FOYER_H = 6;
-const WALL_T = 0.3;
 const HANG_Y = 1.52;          // centre height of works (museum standard ~1.45–1.55 m)
 const ROOM_WALL = '#d8c8ac';  // warm beige
-const LABEL_GAP = 0.16;
 const DOOR_H = 2.9;
 const TRACK_OFF = 1.7;        // track lights run this far out from the wall
 const FACADE_EXT = 9;         // the outside of the south wall runs on this far past the room
@@ -66,13 +65,6 @@ function floorUV(geometry, span) {
   uv.needsUpdate = true;
 }
 
-// the wall (0 west, 1 north, 2 east, 3 south) of a room turned by `yaw` that faces world direction (dx, dz)
-function localWall(yaw, dx, dz) {
-  const c = Math.cos(yaw), sn = Math.sin(yaw);
-  const x = Math.round(c * dx - sn * dz), z = Math.round(sn * dx + c * dz);
-  return x < 0 ? 0 : z < 0 ? 1 : x > 0 ? 2 : 3;
-}
-
 const ease = (t) => t * t * (3 - 2 * t);
 const wrapAngle = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
@@ -94,6 +86,7 @@ export class Gallery {
     this.doorways = [];    // invisible click targets filling the doorways
     this.texts = [];       // redrawn on language change
     this.index = 0;
+    this.region = -1;      // the room the visitor is in (see regionOf)
     // in the middle of a room: the way the visitor faces, in degrees clockwise from the west wall
     // (0 west, 90 north, 180 east, 270 south); whole walls on wide screens, 30° steps on narrow ones
     this.heading = MAIN_WALL * 90;
@@ -282,38 +275,22 @@ export class Gallery {
   }
 
   // ---------- layout ----------
-  // Rooms follow the content's room folders, laid out in a snake of columns two rooms tall
-  // (1 below to 2, right to 3, up to 4, right to 5 …). Every room is the same square, built in its own
-  // frame: you always come in through its south wall; the exit is the wall facing the next room.
-  // The foyer lies outside room 1, which you enter from the west.
+  // The building is planned in plan.js: every room the size its works need, the doorways lined up. The rooms built in
+  // code are all alike. The foyer lies outside room 1, which you enter from the west.
   layout() {
     this.occluders = []; // walls: clicks and hovers stop at them (see firstHit)
     this.spaces = [];
-    const rooms = this.data.rooms.filter((r) => r.works.length);
-    const cell = (k) => { const col = Math.floor(k / 2), r = k % 2; return { col, row: col % 2 === 0 ? r : 1 - r }; };
-    const turn = (k) => {
-      const c = cell(k), prev = k > 0 ? cell(k - 1) : { col: c.col - 1, row: c.row }, next = cell(k + 1);
-      const yaw = Math.atan2(prev.col - c.col, prev.row - c.row); // the entrance faces the way you came from
-      return { c, yaw, exitWall: localWall(yaw, next.col - c.col, next.row - c.row) };
-    };
-    const sizes = this.minSize ? [Math.max(this.minSize, ROOM_SIZES.at(-1))] : ROOM_SIZES;
-    const plans = planRooms(rooms.map((room) => ({ room, items: room.works.map((w) => this.measureWork(w)) })), (k) => turn(k).exitWall, sizes)
-      .map((p, k) => ({ ...p, ...turn(k), k }));
-    let S = Math.max(...sizes.slice(0, 1), ...plans.map((p) => p.S));
-    if (this.baked) S = this.baked.size(S, plans.map((p) => this.doorsOf(p)));
-    for (const p of plans) Object.assign(p, hang(p.items, S, p.exitWall, p.last));
-    this.S = S;
-    const P = S + 2 * WALL_T; // rooms stand back to back, their walls touching
-    this.gridCols = plans.length ? plans.at(-1).c.col + 1 : 1;
+    const plans = planGallery(this.data.rooms, frameWidth, this.baked ? {} : { oneSize: this.minSize });
+    if (this.baked) for (const p of plans) this.baked.check(doorsOf(p), p.S);
 
-    for (const p of plans) {
-      const group = new THREE.Group();
-      group.position.set(p.c.col * P, 0, p.c.row * P);
+    plans.forEach((p, k) => {
+      const { S } = p, group = new THREE.Group();
+      group.position.set(p.x, 0, p.z);
       group.rotation.y = p.yaw;
       this.scene.add(group);
       group.updateMatrixWorld(true);
       const space = {
-        index: p.k, room: p.room, group, yaw: p.yaw, exitWall: p.exitWall, last: p.last, doorW: p.doorW,
+        index: k, S, room: p.room, group, yaw: p.yaw, exitWall: p.exitWall, last: p.last, doorW: p.doorW,
         toWorld: (x, y, z) => group.localToWorld(new THREE.Vector3(x, y, z)),
       };
       const mk = (id, ox, oz, yaw) => this.makeWall(space, id, new THREE.Vector3(ox, 0, oz), yaw, S, S - 1.2);
@@ -334,34 +311,29 @@ export class Gallery {
         const reach = (it, next) => (next?.work.wall ? gap / 2 : Math.min((it.bayW - it.contentW) / 2, gap / 2));
         const placed = part.items.map((it, i, all) => ({ it, x0: x[i], panel: [reach(it, all[i - 1]), reach(it, all[i + 1])] }));
         if (p.exitWall === 0) placed.reverse();
-        for (const { it, x0, panel } of placed) this.placeWork(it, p.room, space.walls[part.wall], x0, panel);
+        for (const { it, x0, panel } of placed) this.placeWork(this.measureWork(it), p.room, space.walls[part.wall], x0, panel);
       }
       if (p.moved) console.warn(`${p.moved} work(s) in "${p.room.id}" found no room on the wall chosen for them.`);
-    }
+    });
 
     this.buildSignoff();
     this.buildShell();
     this.buildFoyer();
   }
 
-  // the walls of a room that have a doorway (the last room's far wall holds the thank-you note)
-  doorsOf({ exitWall, last }) { return last ? [3] : [exitWall, 3]; }
-
   /** what a bake of this room's bounced light depends on (REBAKE): a bake with another key no longer fits */
   bakeKey(space) {
     const works = this.works.filter((w) => w.space === space).map(({ data: d, wall, px, cy }) =>
       [d.image.hash, d.sizeCm.w, d.sizeCm.h, d.frame, d.matCm, d.wall, wall.order, px.toFixed(2), cy.toFixed(2)]);
-    return JSON.stringify([1, this.S.toFixed(2), this.doorsOf(space), works]);
+    return JSON.stringify([1, space.S.toFixed(2), doorsOf(space), works]);
   }
 
-  measureWork(work) {
-    const wM = work.sizeCm.w / 100, hM = work.sizeCm.h / 100;
+  // a planned work with its frame and label
+  measureWork(it) {
+    const { work } = it, w = work.sizeCm.w / 100, h = work.sizeCm.h / 100;
     const mat = work.matCm != null ? work.matCm / 100 : null;
-    const frame = this.baked ? this.baked.frames.build(work.frame, wM, hM, { mat }) : buildFrame(work.frame, wM, hM, mat);
-    const label = createLabel(work, this.lang);
-    const contentW = frame.outerW + LABEL_GAP + label.widthM;
-    const bayW = contentW + 2 * padding(wM, hM);
-    return { work, frame, label, contentW, bayW, side: work.side ?? null };
+    const frame = this.baked ? this.baked.frames.build(work.frame, w, h, { mat }) : buildFrame(work.frame, w, h, mat);
+    return { ...it, frame, label: createLabel(work, this.lang) };
   }
 
   // x0: the left edge of the work and its label; padL, padR: how far a coloured panel reaches beyond them
@@ -459,22 +431,23 @@ export class Gallery {
 
   // walls, doorways, floor, ceilings, tracks and floor points
   buildShell() {
-    const S = this.S;
+    const first = this.spaces[0];
+    const S = first?.S ?? 9; // the rooms built in code are all alike
     if (this.baked) {
       const worksIn = (space) => this.works.filter((w) => w.space === space);
       const lamps = Math.max(0, ...this.spaces.map((s) => worksIn(s).length + (s.last ? 1 : 0)));
       for (const space of this.spaces) {
-        this.occluders.push(this.baked.build(space, this.doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps, this.bakeKey(space)));
+        this.occluders.push(this.baked.build(space, doorsOf(space), worksIn(space), space.last ? [this.sign] : [], lamps, this.bakeKey(space)));
       }
     } else for (const space of this.spaces) {
-      const first = space.index === 0;
+      const entrance = space.index === 0;
       for (const wall of space.walls) {
         const L = wall.length;
         const h = ROOM_H + 0.05;
         if (wall.order === 3) {
           // the entrance wall covers both south corners. Room 1's runs on past the room to the left
           // and up to the foyer height: outside, it is the entrance facade.
-          if (first) this.doorWall(wall, -WALL_T, L + WALL_T + FACADE_EXT, FOYER_H, DOOR_W);
+          if (entrance) this.doorWall(wall, -WALL_T, L + WALL_T + FACADE_EXT, FOYER_H, DOOR_W);
           else this.doorWall(wall, -WALL_T, L + WALL_T, h, DOOR_W);
         } else {
           // a side wall stopping short of the south corners leaves no end face flush with the facade
@@ -496,7 +469,6 @@ export class Gallery {
 
     // the entrance hall outside room 1's door: a ceiling and three plain walls. It reaches from the
     // facade's far (left) end to room 1's corner, so the next room along stays out of it.
-    const first = this.spaces[0];
     if (first && !this.baked) {
       const hallD = 12, xl = -(S / 2 + WALL_T + FACADE_EXT), xr = S / 2 + WALL_T;
       const hallW = xr - xl, hx = (xl + xr) / 2;
@@ -517,9 +489,9 @@ export class Gallery {
     }
 
     // floor: one big sheet under every room and the hall (the baked ones bring their own)
-    const P = S + 2 * WALL_T;
-    const fx0 = -P / 2 - 16, fx1 = (this.gridCols - 1) * P + P / 2 + 2;
-    const fz0 = -P / 2 - FACADE_EXT - 3, fz1 = P * 1.5 + 2;
+    const xs = this.spaces.map((sp) => sp.group.position.x), zs = this.spaces.map((sp) => sp.group.position.z), half = S / 2 + WALL_T;
+    const fx0 = -half - 16, fx1 = Math.max(0, ...xs) + half + 2;
+    const fz0 = -half - FACADE_EXT - 3, fz1 = Math.max(0, ...zs) + half + 2;
     const floorGeo = new THREE.PlaneGeometry(fx1 - fx0, fz1 - fz0);
     floorGeo.rotateX(-Math.PI / 2);
     floorGeo.translate((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2);
@@ -590,8 +562,7 @@ export class Gallery {
   // the entrance: name, tagline, signature, photo, as in version 1
   buildFoyer() {
     const { about } = this.data;
-    const S = this.S;
-    const first = this.spaces[0];
+    const first = this.spaces[0], S = first?.S ?? 9;
     const introW = 5.2;
     // the entrance wall is the outside of room 1's south wall, its right edge a little left of the door
     const ox = -DOOR_W / 2 - 0.9 - introW;
@@ -710,14 +681,16 @@ export class Gallery {
     }
   }
 
-  // which room a point is in: a space index, or -1 outside them all (the entrance)
+  // which room a point is in: a space index, or -1 outside them all (the entrance). Rooms of different sizes can
+  // overlap where no visitor sees it; then it is the one nearest along the walk to where the visitor was
   regionOf(p) {
-    const half = this.S / 2 + WALL_T;
+    let found = -1;
+    const far = (i) => Math.abs(i - this.region);
     for (const s of this.spaces) {
-      const l = s.group.worldToLocal(p.clone());
-      if (Math.abs(l.x) <= half && Math.abs(l.z) <= half) return s.index;
+      const half = s.S / 2 + WALL_T, l = s.group.worldToLocal(p.clone());
+      if (Math.abs(l.x) <= half && Math.abs(l.z) <= half && (found < 0 || far(s.index) < far(found))) found = s.index;
     }
-    return -1;
+    return found;
   }
 
   updateSpots(dt) {
@@ -801,7 +774,7 @@ export class Gallery {
     if (stop.type === 'overview') {
       // in the middle of the room, facing the way of `heading`, with a gentle parallax from the mouse
       const px = -this.parallax.x * 0.22, py = -this.parallax.y * 0.08;
-      const a = THREE.MathUtils.degToRad(this.heading), r = this.S / 2;
+      const a = THREE.MathUtils.degToRad(this.heading), r = stop.space.S / 2;
       const pos = stop.space.toWorld(0, 1.62 + py, 0);
       const look = stop.space.toWorld(-Math.cos(a) * r, 1.4, -Math.sin(a) * r);
       const side = new THREE.Vector3().subVectors(look, pos).setY(0).normalize();
@@ -952,6 +925,7 @@ export class Gallery {
   }
 
   snap() {
+    this.region = this.stop?.space?.index ?? -1;
     this.camPos.copy(this.target.pos);
     this.camLook.copy(this.target.look);
     const a = Gallery.aim(this.target);
@@ -981,7 +955,7 @@ export class Gallery {
     if (this.mode !== 'wall') return;
     // clockwise round the room is left to right along each wall, wall after wall (west, north, east, south);
     // the slide goes on round the corners and round the room, but never across a wall with no works
-    const key = (s) => s.wall.order * this.S + s.cx;
+    const key = (s) => s.wall.order * st.space.S + s.cx;
     const loop = this.stops.map((s, i) => ({ s, i }))
       .filter(({ s }) => (s.type === 'work' || s.type === 'signoff') && s.space === st.space)
       .sort((a, b) => key(a.s) - key(b.s));
@@ -1090,9 +1064,11 @@ export class Gallery {
   // the nearest of `targets` under the pointer, unless a wall is in front of it
   firstHit(clientX, clientY, targets, recursive) {
     const ray = this.ray(clientX, clientY);
-    const hits = ray.intersectObjects(targets, recursive);
+    // rays also find what is not drawn just now (a room far off): only the object itself may be hidden (the doorways' panes)
+    const drawn = ({ object }) => { for (let o = object.parent; o; o = o.parent) if (!o.visible) return false; return true; };
+    const hits = ray.intersectObjects(targets, recursive).filter(drawn);
     if (!hits.length) return null;
-    const wall = ray.intersectObjects(this.occluders, false)[0];
+    const wall = ray.intersectObjects(this.occluders, false).find(drawn);
     return wall && wall.distance < hits[0].distance - 0.01 ? null : hits[0];
   }
 
@@ -1266,7 +1242,8 @@ export class Gallery {
       this.updateSpots(dt);
       this.updateLoading();
     }
-    if (this.baked?.update(this.scene, this.regionOf(this.camPos), !moving, this.stop?.work)) this.needsRender = true;
+    this.region = this.regionOf(this.camPos);
+    if (this.baked?.update(this.scene, this.region, !moving, this.stop?.work)) this.needsRender = true;
     // Draw only when the picture changes: the camera moved or turned, a light is fading, an image or
     // text arrived. Standing still, nothing is drawn, which spares phone batteries. The floor points'
     // slow pulse is drawn at a third of the frame rate.

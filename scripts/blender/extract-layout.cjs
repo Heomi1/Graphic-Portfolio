@@ -1,7 +1,7 @@
 // Reads every room's layout and cameras from the built site, for Blender and for the site-vs-Blender check:
 //   npm run build && npx vite preview --port 4173 &
 //   node scripts/blender/extract-layout.cjs scripts/blender      → layout-room1.json, layout-room2.json …
-// SITE: another address than the preview's; QUERY: e.g. baked=0&size=12, the rooms as they would be at 12 m.
+// SITE: another address than the preview's; QUERY: e.g. baked=0&size=12, every room at 12 m, built in code.
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -35,7 +35,7 @@ const { chromium } = require('playwright');
       if (mine[1]) take('wall-middle', g.stops[mine[1].stopIndex]);
       // the last room's exit wall holds the thank-you note: no doorway there
       const doors = sp.last ? [3] : [...new Set([sp.exitWall, 3])].sort();
-      return { room: sp.index + 1, id: sp.room.id, rebake: Boolean(sp.room.rebake), key: g.bakeKey(sp), S: g.S, doors, exitWall: sp.exitWall, last: sp.last, doorW: sp.doorW, works, signs, cams, aspect: g.camera.aspect };
+      return { room: sp.index + 1, id: sp.room.id, rebake: Boolean(sp.room.rebake), key: g.bakeKey(sp), baked: Boolean(g.baked), S: sp.S, doors, exitWall: sp.exitWall, last: sp.last, doorW: sp.doorW, works, signs, cams, aspect: g.camera.aspect };
     });
   });
   for (const r of all) {

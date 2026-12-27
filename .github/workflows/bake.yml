@@ -12,9 +12,6 @@ on:
       try:
         description: "A room's id (as in its address, e.g. demo-room-3): bake it as a trial, without publishing"
         default: ''
-      size:
-        description: 'With a trial: also bake every room at least this large (m), e.g. 12'
-        default: ''
 
 permissions:
   contents: read
@@ -50,7 +47,6 @@ jobs:
     timeout-minutes: 20
     outputs:
       any: ${{ steps.plan.outputs.any }}
-      shells: ${{ steps.plan.outputs.shells }}
       bounces: ${{ steps.plan.outputs.bounces }}
       say: ${{ steps.plan.outputs.say }}
     steps:
@@ -62,21 +58,19 @@ jobs:
       - id: plan
         env:
           TRY: ${{ inputs.try }}
-          TRY_SIZE: ${{ inputs.size }}
         run: node scripts/bake/plan.mjs .bake
       - if: steps.plan.outputs.any == 'true'
         uses: actions/upload-artifact@v7
         with: { name: plan, path: .bake, include-hidden-files: true, retention-days: 3 }
 
-  # only when the works have outgrown the rooms: every shell, the hall and the floor, at the new size
-  shells:
+  bounces:
     needs: plan
-    if: needs.plan.outputs.any == 'true' && needs.plan.outputs.shells != '[]'
+    if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 90
     strategy:
-      matrix: { job: "${{ fromJSON(needs.plan.outputs.shells) }}" }
-    steps: &bake
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.bounces) }}" }
+    steps:
       - uses: actions/checkout@v7
         with: { ref: '${{ github.ref_name }}' }
       - uses: actions/setup-python@v7
@@ -88,11 +82,6 @@ jobs:
           pip install -q "$BPY"
       - uses: actions/download-artifact@v8
         with: { name: plan, path: .bake }
-      - uses: actions/download-artifact@v8
-        with: { pattern: 'bake-doors-*', path: .bake/out, merge-multiple: true } # this run's own shells, if any
-      - name: Fetch the scanned materials
-        if: ${{ !startsWith(matrix.job.name, 'bounce-') }}
-        run: python scripts/blender/fetch_textures.py
       - name: Bake
         env:
           NAME: ${{ matrix.job.name }}
@@ -103,19 +92,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: 'bake-${{ matrix.job.name }}', path: .bake/up, if-no-files-found: error, include-hidden-files: true, retention-days: 3 }
 
-  bounces:
-    needs: [plan, shells]
-    if: ${{ !cancelled() && needs.plan.outputs.any == 'true' && needs.plan.outputs.bounces != '[]' && needs.shells.result != 'failure' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      matrix: { job: "${{ fromJSON(needs.plan.outputs.bounces) }}" }
-    steps: *bake
-
   # checked first; if anything is wrong the site stays as it is
   publish:
-    needs: [plan, shells, bounces]
-    if: ${{ !cancelled() && needs.plan.outputs.any == 'true' && needs.shells.result != 'failure' && needs.bounces.result != 'failure' }}
+    needs: [plan, bounces]
+    if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -153,7 +133,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add assets/baked assets/surfaces/floor_colour.jpg
+          git add assets/baked
           git diff --cached --quiet && { echo 'Nothing changed.'; exit 0; }
           git commit -m "Baked rooms (automatic)" -m "$SAY"
           for i in 1 2 3; do git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH" && exit 0; sleep 5; done

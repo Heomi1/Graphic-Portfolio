@@ -195,24 +195,21 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
   `black-thin` have a 7 cm mount of textured white paper.
 - Entrance hall: the limestone design (C of three sketches), without its bench, with the rooms' parquet.
 - The opening glass card doubles as the loading screen.
-- Rooms keep one common size for now; a size set by the author is for later.
+- Rooms keep one common size for now; a size set by the author is for later. (v5: three sizes, see below.)
 - `REBAKE: true` in a room's doc bakes it; finished bakes are checked and published without asking.
 
 ### How it works now
 
 - **Baked, shared by all rooms:** the empty room with its wall-washers' light (`assets/baked/doors-2-3`, `doors-3`,
-  mirrored where needed) and the hall (`assets/baked/hall`). They depend only on the room size (11.368 m) and the doors.
+  mirrored where needed) and the hall (`assets/baked/hall`). They depend only on the room's size and doors.
 - **Live:** works, frames, labels, spotlights, frame shadows and the hall's lettering. So new works, frames and
   sizes show at the next deploy without any bake.
 - **Baked per room, only with `REBAKE`:** the light the lit works throw back onto walls and floor. A subtle gain.
   If the room changes, it is left out until the next bake.
-- **If a work needs a larger room** than 11.368 m, the whole site shows the old code-built rooms until a room
-  with `REBAKE: true` has been baked; that bakes everything larger. A 3 m wide work does this. The frame samples
-  room is exactly at the limit today.
 - **Old rooms** (`?baked=0`) are the safety net: also shown if a file is missing or the last try in the tab crashed.
 - **The bake on GitHub** (`.github/workflows/bake.yml`): reads the live site, never Drive. One room takes about
-  6 minutes, all rooms at a new size about 45. "Run workflow" has two optional boxes for a trial that publishes
-  nothing: `try` (a room id) and `size` (metres). Leave both empty for a normal run.
+  6 minutes. "Run workflow" has an optional box for a trial that publishes nothing: `try` (a room id). Leave it empty
+  for a normal run.
 
 ### Checked, and not checked
 
@@ -234,8 +231,8 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
 
 1. The first real `REBAKE`, followed through to the live site.
 2. Real works, artist photo, signature, bio and contacts in Drive.
-3. Once the new rooms have been live a while: decide whether to drop the old rooms' code. The outgrown-size case above
-   relies on them, so it needs another answer first.
+3. Once the new rooms have been live a while: decide whether to drop the old rooms' code. A single work too
+   wide for the largest room relies on them, so it needs another answer first.
 4. Later ideas: room sizes set by the author, a skylight, a management interface (below).
 
 ## v5: room capacity
@@ -246,12 +243,21 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
   90 cm); works that no longer fit go on in a new room right after the full one. The artist can choose a work's wall
   (`wall: front / right / back / left`, or 1 to 4); exact positions can't be set yet, so works are spaced evenly along
   their wall, like CSS `space-evenly`. Works without a wall hang at most 3 to a wall and one each side of a door, so
-  that small works don't crowd it. The panels of coloured neighbours meet halfway between them. Three room sizes, each room choosing its own, come next.
+  that small works don't crowd it. The panels of coloured neighbours meet halfway between them.
+  Three room sizes (9, 11.368 and 14 m); each room takes the smallest its works fit in.
 - **How:** `src/gallery/plan.js`. A chosen wall takes as many works as fit; one that doesn't fit hangs elsewhere in the
   room (a warning in the browser's console says so). At most 20 works a room, for the graphics card.
 - A room that goes on has the id `<room>--2` and the title "Title (2)". `REBAKE` covers it too, as a bake of its own.
-- Only a single work too wide for any wall (over about 7 m) still brings the old rooms back. This replaces the
-  "larger room" case described under v4.
+- **Rooms of different sizes** stand along the same snake with their doorways lined up. Where that makes two rooms
+  overlap, only the rooms next door are drawn, and one further on if it is clear of them (`BakedRooms.update`); a point
+  that lies in two rooms belongs to the one nearest along the walk (`Gallery.regionOf`).
+- **Bakes:** `assets/baked/doors-…` is the 11.368 m room, `…-s9` and `…-s14` the others. Only the ones in use are
+  loaded. The hall was baked outside an 11.368 m room and is moved to where the first room's wall is. The floor is one
+  image for every room; `assets/surfaces/floors.json` says how far each reaches, and 14 m rooms need the larger one.
+- **Another size** is an entry in `ROOM_SIZES` and two bakes by hand (`doors-2-3` and `doors-3`, about 50 minutes each
+  on 4 cores): `scripts/bake/bake.sh doors-3 <room>` with that size as `S` in the room's layout file; the lamps, not
+  the works, are in these bakes. Rooms above 14 m also need a floor image. The workflow no longer makes rooms larger.
+- Only a single work too wide for any wall of a 14 m room still brings the old rooms back.
 
 ## Open items from earlier versions
 

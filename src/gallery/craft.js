@@ -194,3 +194,9 @@ function blur(src, w, h, r) {
   }
   return a;
 }
+
+/** a framed picture's outer width (m), as FrameMaker.build makes it; mat: the mount's width, or null for the frame's own */
+export function frameWidth(name, w, mat = null) {
+  const f = sectionsFor(PROFILES[name] ? name : 'gilded-classic');
+  return w + 2 * ((mat ?? f.mat * MM) + f.width * MM);
+}

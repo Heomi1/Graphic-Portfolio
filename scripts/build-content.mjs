@@ -196,8 +196,8 @@ async function buildBaked(rooms) {
     await fs.writeFile(path.join(OUT_BAKED, out), data);
     return `/baked/${out}`;
   };
-  const list = { S: 0, floorHalf: 0, surfaces: {}, shells: [], bounces: {} };
-  for (const f of await listDir(path.join(ROOT, 'assets', 'surfaces'))) {
+  const list = { surfaces: {}, floors: [], shells: [], bounces: {} };
+  for (const f of (await listDir(path.join(ROOT, 'assets', 'surfaces'))).filter((x) => IMAGE_RE.test(x.name))) {
     const name = path.parse(f.name).name;
     list.surfaces[name] = await publish(path.join(ROOT, 'assets', 'surfaces', f.name), name, /_(colour|tone)$/.test(name)); // colours only: WebP would blur a normal map
   }
@@ -208,12 +208,15 @@ async function buildBaked(rooms) {
       list.bounces[meta.bounce] = { key: meta.key, lightmap: await publish(path.join(dir, 'bounce.exr'), d.name) };
       continue;
     }
-    if (list.S && Math.abs(list.S - meta.S) > 1e-3) { warn(`baked room ${d.name} is a different size from the others, skipped.`); continue; }
-    list.S = meta.S;
     const files = { shell: await publish(path.join(dir, 'shell.glb'), `${d.name}-shell`), lightmap: await publish(path.join(dir, 'lightmap.exr'), `${d.name}-lightmap`) };
-    if (meta.hall) { list.hall = { ...meta.hall, ...files }; continue; } // the entrance hall
-    list.floorHalf = meta.floorHalf;
-    list.shells.push({ doors: meta.doors, ...files });
+    if (meta.hall) { list.hall = { S: meta.S, ...meta.hall, ...files }; continue; } // the entrance hall
+    list.shells.push({ doors: meta.doors, S: meta.S, ...files });
+  }
+  // the parquet, as one image over a whole floor; half: how far it reaches from the room's middle (m)
+  const floors = JSON.parse(await fs.readFile(path.join(ROOT, 'assets', 'surfaces', 'floors.json'), 'utf8'));
+  for (const [name, half] of Object.entries(floors)) {
+    list.floors.push({ half, colour: list.surfaces[name] });
+    delete list.surfaces[name];
   }
   // read by the bake on GitHub (.github/workflows/bake.yml): the rooms whose room.txt says REBAKE: true
   await fs.writeFile(path.join(ROOT, 'public', 'rebake.json'), JSON.stringify({ rooms: rooms.filter((r) => r.rebake).map((r) => r.id) }));

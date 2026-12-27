@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 export const SPOT_CD = 61.8;    // candela at the beam's centre, measured in Blender (spot energy 11000)
 export const WASHER_CD = 17.4;  // (washer energy 3100)
-const WASHERS = 4;              // per wall
+export const WASHERS = 4;       // on a work, at most
 
 /**
  * The camera's white balance, as in the Blender renders (2800 K, tint -10, under 3000 K lamps): applied to the
