@@ -1,5 +1,5 @@
-// The direction signs: framed signs on stands, modelled in code, that show the way to the next room. In every room but the
-// last, one stands by the far wall, which the visitor faces on coming in, and one beside the door on. Lengths in metres.
+// The direction signs: framed signs on stands, modelled in code, that show the way to the next room. Every room but the
+// last has one, by the far wall, which the visitor faces on coming in. Lengths in metres.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR_W } from './plan.js';
@@ -134,40 +134,38 @@ function hidden(x, S, taken) {
   return Math.max(0, ...taken.map(([from, to]) => Math.min(b, to) - Math.max(a, from)));
 }
 // the best of some places, the first ones preferred
-const clearest = (places, S, taken) => places.map((x) => ({ x, hides: hidden(x, S, taken) })).reduce((a, b) => (b.hides < a.hides - 1e-6 ? b : a)).x;
+const clearest = (places, S, taken) => places.map((x) => ({ x, hides: hidden(x, S, taken) })).reduce((a, b) => (b.hides < a.hides - 1e-6 ? b : a));
 const range = (from, to, step) => Array.from({ length: Math.max(1, Math.floor((to - from) / step + 1e-6) + 1) }, (_, i) => from + i * step);
 
 /**
- * The signs of one room, none in the last. space: the gallery's room, its works hung. Returns
- * [{ wall, x, turn, number, arrow }]: x along the wall from its middle, turn: how far the sign is turned to the visitor.
+ * Where a room's sign stands; null for the last room. space: the gallery's room, its works hung. Returns
+ * { wall, x, turn, number, arrow }: x along the wall from its middle, turn: how far the sign is turned to the visitor.
  */
-export function planSigns({ index, S, exitWall, last, walls }) {
-  if (last) return [];
-  const number = index + 2, signs = [];
-  // beside the door on, its arrow pointing to it: to the right of it if nothing hangs there
-  const near = DOOR_W / 2 + 0.07 + 0.08 + W / 2, beside = range(near, near + 0.4, 0.05);
-  const at = clearest([...beside, ...beside.map((p) => -p)], S, hung(walls[exitWall]));
-  signs.push({ wall: exitWall, x: at, turn: 0, number, arrow: at > 0 ? 'left' : 'right' });
+export function planSign({ index, S, exitWall, last, walls }) {
+  if (last) return null;
+  const number = index + 2;
   // by the far wall, towards the door's side
   if (exitWall !== MAIN_WALL) {
     const side = exitWall === 0 ? -1 : 1, most = (S / 2 - OUT) * IN_VIEW - W / 2, places = range(0, most, 0.05).reverse();
-    const x = clearest([...places.map((p) => p * side), ...places.map((p) => -p * side)], S, hung(walls[MAIN_WALL]));
-    signs.push({ wall: MAIN_WALL, x, turn: -Math.atan(x / (S / 2 - OUT)) * 0.6, number, arrow: side < 0 ? 'left' : 'right' });
+    const { x, hides } = clearest([...places.map((p) => p * side), ...places.map((p) => -p * side)], S, hung(walls[MAIN_WALL]));
+    if (!hides) return { wall: MAIN_WALL, x, turn: -Math.atan(x / (S / 2 - OUT)) * 0.6, number, arrow: side < 0 ? 'left' : 'right' };
   }
-  return signs;
+  // no room there: beside the door on, to the right of it if nothing hangs there
+  const near = DOOR_W / 2 + 0.07 + 0.08 + W / 2, beside = range(near, near + 0.4, 0.05);
+  const { x } = clearest([...beside, ...beside.map((p) => -p)], S, hung(walls[exitWall]));
+  return { wall: exitWall, x, turn: 0, number, arrow: x > 0 ? 'left' : 'right' };
 }
 
 /**
- * Puts up the signs of one room. Returns { lit, panes, redraw(lang) }: lit: [{ materials, wall, x, y, z, size }], for the
- * room to light, x, y, z being the sign's middle on its wall; panes: the signs' clickable planes.
+ * Puts up a room's sign. Returns null for the last room, or { lit, pane, redraw(lang) }: lit: { materials, wall, x, y, z, size },
+ * for the room to light, x, y, z being the sign's middle on its wall; pane: the sign's clickable plane.
  */
-export function addSigns(space, lang) {
-  const stands = planSigns(space).map(({ wall, x, turn, ...sign }) => {
-    const stand = createStand(sign, lang), w = space.walls[wall], along = w.length / 2 + x;
-    stand.group.position.set(along, 0, OUT);
-    stand.group.rotation.y = turn;
-    w.group.add(stand.group);
-    return { ...stand, lit: { materials: stand.materials, wall: w, x: along, y: LOW + H / 2, z: OUT, size: W } };
-  });
-  return { lit: stands.map((s) => s.lit), panes: stands.map((s) => s.pane), redraw: (l) => stands.forEach((s) => s.redraw(l)) };
+export function addSign(space, lang) {
+  const plan = planSign(space);
+  if (!plan) return null;
+  const { materials, group, pane, redraw } = createStand(plan, lang), wall = space.walls[plan.wall], x = wall.length / 2 + plan.x;
+  group.position.set(x, 0, OUT);
+  group.rotation.y = plan.turn;
+  wall.group.add(group);
+  return { lit: { materials, wall, x, y: LOW + H / 2, z: OUT, size: W }, pane, redraw };
 }
