@@ -243,10 +243,12 @@ in `docs/VISUAL-ROADMAP.md`; pictures are in `docs/renders/`.
 - **The fault:** every work took at least 3 m of wall and the thank-you wall had to take two, so a sixth work in the
   last room needed 12.4 m and put the whole site back in the old rooms.
 - **Decided with the owner:** the space round a work depends on its size (half its longest side on either side, 35 to
-  90 cm); works that no longer fit go on in a new room right after the full one. Three room sizes, each room choosing
-  its own, come next.
-- **How:** `src/gallery/plan.js`. The usual hanging (3 on the far wall, 2 by the door, the rest on the sides) is kept
-  while it fits; otherwise the works are spread by free wall, in order. At most 20 works a room, for the graphics card.
+  90 cm); works that no longer fit go on in a new room right after the full one. The artist can choose a work's wall
+  (`wall: front / right / back / left`, or 1 to 4); exact positions can't be set yet, so works are spaced evenly along
+  their wall, like CSS `space-evenly`. Works without a wall hang at most 3 to a wall and one each side of a door, so
+  that small works don't crowd it. Three room sizes, each room choosing its own, come next.
+- **How:** `src/gallery/plan.js`. A chosen wall takes as many works as fit; one that doesn't fit hangs elsewhere in the
+  room (a warning in the browser's console says so). At most 20 works a room, for the graphics card.
 - A room that goes on has the id `<room>--2` and the title "Title (2)". `REBAKE` covers it too, as a bake of its own.
 - Only a single work too wide for any wall (over about 7 m) still brings the old rooms back. This replaces the
   "larger room" case described under v4.

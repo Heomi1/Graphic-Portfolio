@@ -57,7 +57,22 @@ async function findFile(dir, re) {
   return hit ? path.join(dir, hit.name) : null;
 }
 
-const wallColour = (v) => (/^#?[0-9a-f]{6}$/i.test((v || '').trim()) ? `#${v.trim().replace('#', '')}` : null);
+// the wall: line of an info doc: which wall (seen on entering the room), a colour for the wall behind, or both.
+// Sides as the site numbers them: 0 left, 1 front, 2 right, 3 back
+const SIDES = [
+  [1, /^(1|front|far|спереду|передня)$/i], [2, /^(2|right|праворуч|права)$/i],
+  [3, /^(3|back|позаду|задня)$/i], [0, /^(4|left|ліворуч|ліва)$/i],
+];
+function parseWall(value, folder) {
+  const out = { side: null, colour: null };
+  for (const word of (value || '').split(/[\s,;]+/).filter(Boolean)) {
+    const side = SIDES.find(([, re]) => re.test(word));
+    if (side) [out.side] = side;
+    else if (/^#?[0-9a-f]{6}$/i.test(word)) out.colour = `#${word.replace('#', '')}`;
+    else warn(`"${folder}": "${word}" is not a wall (front, right, back, left or 1 to 4) or a colour, ignored.`);
+  }
+  return out;
+}
 
 const yes = (v) => /^(true|yes|on|1|так)$/i.test((v || '').trim());
 
@@ -117,7 +132,7 @@ async function buildWork(dir, roomSlug) {
     const aspect = image.width / image.height;
     size = aspect >= 1 ? { w: 60, h: 60 / aspect } : { w: 60 * aspect, h: 60 };
   }
-  const wall = wallColour(info.wall);
+  const wall = parseWall(info.wall, folder);
 
   return {
     id: slug,
@@ -130,7 +145,8 @@ async function buildWork(dir, roomSlug) {
     sizeLabel: info.size_cm ? info.size_cm.replace(/\s*[x×х]\s*/i, ' × ') + ' cm' : '',
     frame,
     matCm: info.mat_cm ? parseFloat(info.mat_cm) || 0 : null,
-    wall,
+    wall: wall.colour,
+    side: wall.side,
     image,
   };
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makePlaster, makeHerringbone, makeSoftShadow, makeLightPool, makeMarker } from './textures.js';
 import { buildFrame } from './frames.js';
-import { CORNER, DOOR_W, ROOM_SIZES, SIGN_W, hang, padding, planRooms } from './plan.js';
+import { CORNER, DOOR_W, ROOM_SIZES, SIGN_W, hang, padding, planRooms, spaceEvenly } from './plan.js';
 import { createLabel, createWallText, raiseLetters, SERIF, SANS } from './text.js';
 
 // ---------- the building ----------
@@ -327,15 +327,14 @@ export class Gallery {
       this.spaces.push(space);
       this.anchors.push({ type: 'overview', space });
 
-      // works, spread evenly over their part of a wall, placed in walking order
+      // works, evenly spaced along their stretch of wall, placed in walking order
       for (const part of p.parts) {
-        const { x0, x1 } = part;
-        const used = part.items.reduce((s, it) => s + it.bayW, 0);
-        const gap = part.items.length ? (x1 - x0 - used) / part.items.length : 0;
-        let x = x0 + gap / 2;
-        for (const it of part.items) { it.x = x; it.wallIdx = part.wall; x += it.bayW + gap; }
+        const { x, gap } = spaceEvenly(part);
+        const placed = part.items.map((it, i) => ({ it, x0: x[i], gap }));
+        if (p.exitWall === 0) placed.reverse();
+        for (const { it, x0 } of placed) this.placeWork(it, p.room, space.walls[part.wall], x0, gap);
       }
-      for (const it of p.items) this.placeWork(it, p.room, space.walls[it.wallIdx], it.x, it.bayW);
+      if (p.moved) console.warn(`${p.moved} work(s) in "${p.room.id}" found no room on the wall chosen for them.`);
     }
 
     this.buildSignoff();
@@ -360,12 +359,13 @@ export class Gallery {
     const label = createLabel(work, this.lang);
     const contentW = frame.outerW + LABEL_GAP + label.widthM;
     const bayW = contentW + 2 * padding(wM, hM);
-    return { work, frame, label, contentW, bayW };
+    return { work, frame, label, contentW, bayW, side: work.side ?? null };
   }
 
-  placeWork(it, room, wall, x, bayW) {
-    const { work, frame, label, contentW } = it;
-    const x0 = x + (bayW - contentW) / 2;
+  // x0: the left edge of the work and its label; gap: the bare wall on either side
+  placeWork(it, room, wall, x0, gap) {
+    const { work, frame, label, contentW, bayW } = it;
+    const cx = x0 + contentW / 2, panelW = Math.min(bayW, contentW + gap); // panels never overlap
     const cy = Math.max(HANG_Y, frame.outerH / 2 + 0.55);
     const px = x0 + frame.outerW / 2;
 
@@ -376,8 +376,8 @@ export class Gallery {
 
     if (work.wall && !this.baked) {
       // a work can ask for its own wall colour: a painted panel the width of its bay
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(bayW, ROOM_H), this.wallMaterial(work.wall));
-      panel.position.set(x + bayW / 2, ROOM_H / 2, 0.0005);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(panelW, ROOM_H), this.wallMaterial(work.wall));
+      panel.position.set(cx, ROOM_H / 2, 0.0005);
       panel.receiveShadow = true;
       this.decal(wall, panel, 0);
     }
@@ -394,9 +394,9 @@ export class Gallery {
 
     const entry = {
       data: work, room, frame, label, px, cy, wall, space: wall.space,
-      cx: x0 + contentW / 2, contentW,
+      cx, contentW,
       loaded: 'none',
-      panel: work.wall ? { x: x + bayW / 2, width: bayW, colour: work.wall } : null,
+      panel: work.wall ? { x: cx, width: panelW, colour: work.wall } : null,
     };
     entry.order = this.works.length;
     this.works.push(entry);
